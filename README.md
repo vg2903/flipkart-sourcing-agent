@@ -1,28 +1,26 @@
 # Flipkart Sourcing Agent
 
-A lightweight Python + FastAPI starter for collecting product data from Flipkart product pages and category pages, with bulk product URL support and SQLite storage.
+A Python + FastAPI starter for collecting product data from Flipkart category pages and product URLs, with bulk URL support and persistent database storage.
 
-> This is an initial scraper scaffold. Flipkart page structure and anti-bot responses can change; validate extracted fields against live pages before relying on the data in production. The scraper does not attempt to bypass CAPTCHA, access controls, or anti-bot protections.
+> This is an initial marketplace adapter, not a guaranteed production-grade crawler. Flipkart page structure and anti-bot responses can change. Validate extracted fields against live pages before relying on the data. The scraper does not attempt to bypass CAPTCHA, access controls, or anti-bot protections.
 
-## Features
+## Current features
 
-- Scrape a Flipkart category URL for product links and available product metadata.
+- Scrape a Flipkart category URL for product links.
 - Scrape one product URL.
 - Submit up to 500 product URLs in one bulk request.
 - Deduplicate URLs within a bulk request.
-- Store extracted products in SQLite using URL-based upserts.
-- Inspect the API through FastAPI Swagger docs.
-
-## Requirements
-
-- Python 3.11+
-- Playwright Chromium browser
+- Store products using URL-based upserts.
+- Use SQLite locally and PostgreSQL in hosted environments.
+- FastAPI Swagger UI at `/docs`.
 
 ## Run locally (Windows PowerShell)
 
+Requires Python 3.11+.
+
 ```powershell
 py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\\.venv\\Scripts\\Activate.ps1
 pip install -r requirements.txt
 playwright install chromium
 uvicorn app.main:app --reload
@@ -30,15 +28,18 @@ uvicorn app.main:app --reload
 
 Open http://127.0.0.1:8000/docs.
 
-## Main endpoints
+## API endpoints
 
-- `GET /health` — service health.
-- `POST /scrape/category` — scrape a category URL.
-- `POST /scrape/product` — scrape one product URL.
-- `POST /scrape/products/bulk` — scrape a list of product URLs (maximum 500 per request).
-- `GET /products` — list stored products.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/` | API information |
+| GET | `/health` | Health check |
+| POST | `/scrape/category` | Discover and scrape products from a category |
+| POST | `/scrape/product` | Scrape one product URL |
+| POST | `/scrape/products/bulk` | Scrape up to 500 product URLs |
+| GET | `/products` | List stored products |
 
-### Bulk request example
+Bulk request example:
 
 ```json
 {
@@ -49,19 +50,47 @@ Open http://127.0.0.1:8000/docs.
 }
 ```
 
-Use `POST /scrape/products/bulk` with the JSON body above. The response reports successful records, per-URL failures, and fields that were not detected. Processing is sequential and the request remains open until the batch finishes; this version does not yet use a background job queue.
+The current bulk endpoint runs sequentially within the HTTP request. It is suitable for initial testing with small batches; a persistent background job queue and job-status endpoints are a planned next step for larger batches.
+
+## Deploy to Render
+
+The repository includes a `render.yaml` Blueprint that defines:
+- A Docker-based web service named `flipkart-sourcing-agent`.
+- A PostgreSQL database named `flipkart-sourcing-db`.
+- A `DATABASE_URL` environment variable connected to the database.
+- `/health` as the health-check endpoint.
+
+1. Sign in to Render and connect your GitHub account if you have not already.
+2. In the Render Dashboard, choose **New → Blueprint**.
+3. Select the repository `vg2903/flipkart-sourcing-agent`.
+4. Render reads `render.yaml`. Review the web service and database resources and their plans.
+5. Apply the Blueprint and wait for the first deployment to finish.
+6. Open the web service's URL and verify `/health` returns `{"status":"ok"}`.
+7. Open `/docs` to test the API.
+
+Do not paste database credentials into source files or commit them to GitHub. Render injects the database connection string through the Blueprint environment variable.
+
+### Render free-tier warning
+
+Free Render web services spin down after 15 minutes without inbound traffic and can take about a minute to wake up. Their local filesystem is ephemeral, so SQLite is not suitable for hosted persistence. This deployment uses PostgreSQL instead. Free Render Postgres databases currently expire after 30 days and have no backups; upgrade the database before storing anything important or using this as a production system. Review current limits and prices before applying the Blueprint.
 
 ## Configuration
 
-Copy `.env.example` to `.env` and adjust the settings if needed. The default database is `flipkart_scraper.db` in the project directory.
+Copy `.env.example` to `.env` for local configuration. The default local database is `sqlite:///./flipkart_scraper.db`. Render supplies PostgreSQL through `DATABASE_URL`.
 
-## Notes
+## Data fields
 
-- Product details are extracted from structured data (JSON-LD) and page metadata where available.
-- Some Flipkart pages may return incomplete data, 403, 429, or CAPTCHA responses.
-- Respect Flipkart's terms, robots guidance, applicable law, and reasonable request rates.
-- Do not use this starter to evade access controls or anti-bot protections.
+The current normalized record includes source, URL, title, brand, rating, review count, selling price, MRP, currency, model, MPN/SKU, description, image URLs, specifications, category URL, scrape timestamp, status, and raw extracted page data.
 
-## Next steps
+Some fields may be missing because Flipkart does not consistently expose them in structured page data. Extraction coverage must be measured against a representative set of live product pages.
 
-For a production sourcing pipeline, add background jobs, retries with backoff, PostgreSQL, source/category mapping, normalized product attributes, monitoring, and marketplace-specific adapters.
+## Important limitations / next engineering steps
+
+- Product extraction is currently based primarily on JSON-LD and Open Graph metadata; MRP, specifications and model identifiers may be missing.
+- Bulk requests are synchronous and should be replaced with a durable background job queue before large crawls.
+- Add authentication and rate limits before exposing write endpoints publicly.
+- Add automated tests, monitoring, retries with backoff, and job history.
+- Add marketplace-specific adapters that map into a shared product schema.
+- Add category mapping against the existing Product Discovery taxonomy.
+
+Respect Flipkart's terms, robots guidance, applicable law, and reasonable request rates.
