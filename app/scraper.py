@@ -11,14 +11,14 @@ def clean_text(value):
         return None
     if isinstance(value, (int, float)):
         return str(value)
-    return re.sub(r"\\s+", " ", str(value)).strip() or None
+    return re.sub(r"\s+", " ", str(value)).strip() or None
 
 def number(value):
     if value is None:
         return None
     if isinstance(value, (int, float)):
         return float(value)
-    match = re.search(r"[\\d,]+(?:\\.\\d+)?", str(value).replace(",", ""))
+    match = re.search(r"[\d,]+(?:\.\d+)?", str(value).replace(",", ""))
     try:
         return float(match.group()) if match else None
     except ValueError:
