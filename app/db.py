@@ -69,7 +69,7 @@ def init_db():
             finished_at TEXT
         )
         """))
-        con.execute(text("""
+        con.execute(text(f"""
         CREATE TABLE IF NOT EXISTS bulk_job_items (
             id {job_id_type},
             job_id TEXT NOT NULL REFERENCES bulk_jobs(id) ON DELETE CASCADE,
