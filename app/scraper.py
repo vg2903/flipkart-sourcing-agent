@@ -200,14 +200,36 @@ def add_page(url, page_no):
     sep = "&" if "?" in url else "?"
     return f"{url}{sep}page={page_no}"
 
-async def scrape_product(url, category_url=None):
+async def scrape_product_with_browser(browser, url, category_url=None):
+    page, _ = await open_page(browser, url)
+    try:
+        return await extract_product_page(page, url, category_url)
+    finally:
+        await page.close()
+
+async def scrape_products_batch(urls, category_url=None, concurrency=2):
+    """Reuse one Chromium process for a bounded batch; never evade source access controls."""
+    semaphore = asyncio.Semaphore(max(1, min(int(concurrency), 3)))
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=settings.headless)
+        async def one(url):
+            async with semaphore:
+                try:
+                    data = await scrape_product_with_browser(browser, url, category_url)
+                    await asyncio.sleep(max(0, settings.request_delay_seconds))
+                    return {"url": url, "data": data, "error": None, "blocked": False}
+                except Exception as exc:
+                    message = str(exc)
+                    blocked = "HTTP 403" in message or "HTTP 429" in message
+                    return {"url": url, "data": None, "error": message[:1000], "blocked": blocked}
         try:
-            page, _ = await open_page(browser, url)
-            try:
-                return await extract_product_page(page, url, category_url)
-            finally:
-                await page.close()
+            return await asyncio.gather(*(one(url) for url in urls))
         finally:
             await browser.close()
+
+async def scrape_product(url, category_url=None):
+    results = await scrape_products_batch([url], category_url=category_url, concurrency=1)
+    result = results[0]
+    if result["error"]:
+        raise RuntimeError(result["error"])
+    return result["data"]
