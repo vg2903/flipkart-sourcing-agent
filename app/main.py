@@ -5,6 +5,7 @@ from pydantic import BaseModel, HttpUrl, Field
 from app.db import init_db
 from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
+from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
 
 app = FastAPI(
     title="Flipkart Sourcing Agent API",
@@ -27,6 +28,11 @@ class ProductRequest(BaseModel):
 class BulkProductsRequest(BaseModel):
     urls: List[HttpUrl] = Field(min_length=1, max_length=500)
     category_url: HttpUrl | None = None
+
+class ApifyProductDetailsRequest(BaseModel):
+    urls: List[HttpUrl] = Field(min_length=1, max_length=50)
+    include_seller_offers: bool = False
+    pincodes: List[str] = Field(default_factory=list, max_length=3)
 
 def require_api_key(api_key: str | None = Header(default=None, alias="X-API-Key")):
     expected = os.getenv("API_KEY")
@@ -122,6 +128,35 @@ async def bulk_products(req: BulkProductsRequest, _auth=Depends(require_api_key)
         "successful": success, "failed": failed, "blocked": blocked,
         "skipped": skipped, "results": results
     }
+
+@app.get("/providers/apify/status")
+def apify_status(_auth=Depends(require_api_key)):
+    return {"provider": "apify", "actor": "piotrv1001/flipkart-product-details-scraper", "configured": is_configured()}
+
+@app.post("/providers/apify/flipkart/product-details")
+async def apify_flipkart_product_details(req: ApifyProductDetailsRequest, _auth=Depends(require_api_key)):
+    urls = list(dict.fromkeys(str(u) for u in req.urls))
+    for url in urls:
+        validate_flipkart_url(url)
+    try:
+        products = await fetch_product_details(urls, req.include_seller_offers, req.pincodes)
+        saved, errors = [], []
+        for item in products:
+            if not item.get('url'):
+                errors.append({'pid': item.get('source_product_id'), 'error': 'Actor result missing product URL'})
+                continue
+            try:
+                product_id = save_product(item)
+                saved.append({'product_id': product_id, 'title': item.get('title'), 'price': item.get('selling_price'), 'mrp': item.get('mrp')})
+            except Exception as exc:
+                errors.append({'url': item.get('url'), 'error': str(exc)})
+        return {'provider': 'apify', 'actor': 'piotrv1001/flipkart-product-details-scraper', 'status': 'completed' if not errors else 'completed_with_errors', 'submitted': len(urls), 'returned': len(products), 'saved': len(saved), 'errors': errors, 'results': saved}
+    except ApifyConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ApifyActorError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Apify integration failed: {str(exc)}")
 
 @app.get("/products")
 def products(limit: int = 100, _auth=Depends(require_api_key)):
