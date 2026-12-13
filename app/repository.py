@@ -1,32 +1,48 @@
 import json
-from app.db import connect
+from sqlalchemy import text
+from app.db import engine
 
 def save_product(p):
-    with connect() as con:
-        con.execute("""
+    sql = text("""
         INSERT INTO products (
-          source_product_id,url,title,brand,rating,review_count,selling_price,mrp,currency,
+          source,source_product_id,url,title,brand,rating,review_count,selling_price,mrp,currency,
           model,mpn,description,image_urls,specifications,category_url,scraped_at,scrape_status,raw_json
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ) VALUES (
+          :source,:source_product_id,:url,:title,:brand,:rating,:review_count,:selling_price,:mrp,:currency,
+          :model,:mpn,:description,:image_urls,:specifications,:category_url,:scraped_at,:scrape_status,:raw_json
+        )
         ON CONFLICT(url) DO UPDATE SET
-          title=excluded.title, brand=excluded.brand, rating=excluded.rating,
+          source=excluded.source, title=excluded.title, brand=excluded.brand, rating=excluded.rating,
           review_count=excluded.review_count, selling_price=excluded.selling_price,
-          mrp=excluded.mrp, model=excluded.model, mpn=excluded.mpn,
+          mrp=excluded.mrp, currency=excluded.currency, model=excluded.model, mpn=excluded.mpn,
           description=excluded.description, image_urls=excluded.image_urls,
           specifications=excluded.specifications, category_url=excluded.category_url,
           scraped_at=excluded.scraped_at, scrape_status=excluded.scrape_status,
           raw_json=excluded.raw_json
-        """, (
-          p.get("source_product_id"),p["url"],p.get("title"),p.get("brand"),p.get("rating"),
-          p.get("review_count"),p.get("selling_price"),p.get("mrp"),p.get("currency","INR"),
-          p.get("model"),p.get("mpn"),p.get("description"),json.dumps(p.get("image_urls",[])),
-          json.dumps(p.get("specifications",{})),p.get("category_url"),p["scraped_at"],
-          p.get("scrape_status","success"),json.dumps(p.get("raw_json",{}))
-        ))
-        row = con.execute("SELECT id FROM products WHERE url=?", (p["url"],)).fetchone()
-        return row["id"]
+        RETURNING id
+    """)
+    params = {
+        "source": p.get("source", "flipkart"),
+        "source_product_id": p.get("source_product_id"),
+        "url": p["url"], "title": p.get("title"), "brand": p.get("brand"),
+        "rating": p.get("rating"), "review_count": p.get("review_count"),
+        "selling_price": p.get("selling_price"), "mrp": p.get("mrp"),
+        "currency": p.get("currency", "INR"), "model": p.get("model"), "mpn": p.get("mpn"),
+        "description": p.get("description"),
+        "image_urls": json.dumps(p.get("image_urls", [])),
+        "specifications": json.dumps(p.get("specifications", {})),
+        "category_url": p.get("category_url"), "scraped_at": p["scraped_at"],
+        "scrape_status": p.get("scrape_status", "success"),
+        "raw_json": json.dumps(p.get("raw_json", {}))
+    }
+    with engine.begin() as con:
+        row = con.execute(sql, params).fetchone()
+        return row[0]
 
 def list_products(limit=100):
-    with connect() as con:
-        rows = con.execute("SELECT * FROM products ORDER BY scraped_at DESC LIMIT ?", (limit,)).fetchall()
+    with engine.connect() as con:
+        rows = con.execute(
+            text("SELECT * FROM products ORDER BY scraped_at DESC LIMIT :limit"),
+            {"limit": limit}
+        ).mappings().all()
         return [dict(r) for r in rows]
