@@ -13,8 +13,8 @@ def create_bulk_job(urls, batch_size=20, concurrency=2, category_url=None):
     job_id = str(uuid.uuid4())
     stamp = now()
     with engine.begin() as con:
-        con.execute(text("INSERT INTO bulk_jobs (id,status,total_urls,batch_size,created_at) VALUES (:id,'queued',:n,:b,:t)"),
-                    {"id":job_id,"n":len(urls),"b":batch_size,"t":stamp})
+        con.execute(text("INSERT INTO bulk_jobs (id,status,total_urls,batch_size,concurrency,category_url,created_at) VALUES (:id,'queued',:n,:b,:c,:cat,:t)"),
+                    {"id":job_id,"n":len(urls),"b":batch_size,"c":concurrency,"cat":category_url,"t":stamp})
         con.execute(text("INSERT INTO bulk_job_items (job_id,url,status,updated_at) VALUES (:j,:u,'queued',:t)"),
                     [{"j":job_id,"u":url,"t":stamp} for url in urls])
     return job_id
@@ -54,7 +54,8 @@ async def process_job(job_id, concurrency=2):
     with engine.begin() as con:
         con.execute(text("UPDATE bulk_jobs SET status='running',started_at=COALESCE(started_at,:t) WHERE id=:id"),
                     {"id":job_id,"t":now()})
-        batch_size=con.execute(text("SELECT batch_size FROM bulk_jobs WHERE id=:id"),{"id":job_id}).scalar()
+        job_cfg=con.execute(text("SELECT batch_size,concurrency,category_url FROM bulk_jobs WHERE id=:id"),{"id":job_id}).first()
+        batch_size, concurrency, category_url = job_cfg if job_cfg else (20,2,None)
     while True:
         rows=_claim_batch(job_id, batch_size or 20)
         if not rows:
@@ -74,7 +75,7 @@ async def process_job(job_id, concurrency=2):
                             {"s":final,"ok":ok,"bad":bad+blocked,"n":ok+bad+blocked,"t":now(),"id":job_id})
             return
 
-        results=await scrape_products_batch([r["url"] for r in rows], concurrency=concurrency)
+        results=await scrape_products_batch([r["url"] for r in rows], category_url=category_url, concurrency=concurrency)
         by_url={r["url"]:r for r in results}
         source_blocked=any(r["blocked"] for r in results)
         for row in rows:
