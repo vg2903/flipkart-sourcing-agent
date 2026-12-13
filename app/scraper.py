@@ -1,46 +1,175 @@
-import asyncio, json, re, time
+import asyncio
+import json
+import re
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse, parse_qs
 from playwright.async_api import async_playwright
 from app.config import settings
 
 PRODUCT_PATH = re.compile(r"/p/[a-zA-Z0-9]+")
+PRICE_RE = re.compile(r"(?:₹|Rs\.?\s*)([\d,]+(?:\.\d{1,2})?)", re.I)
 
 def clean_text(value):
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return str(value)
+    if value is None: return None
+    if isinstance(value, (int, float)): return str(value)
     return re.sub(r"\s+", " ", str(value)).strip() or None
 
 def number(value):
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    match = re.search(r"[\d,]+(?:\.\d+)?", str(value).replace(",", ""))
-    try:
-        return float(match.group()) if match else None
-    except ValueError:
-        return None
+    if value is None: return None
+    if isinstance(value, (int, float)): return float(value)
+    raw = str(value).replace(",", "")
+    match = re.search(r"\d+(?:\.\d+)?", raw)
+    try: return float(match.group()) if match else None
+    except ValueError: return None
 
 def walk_jsonld(obj):
     if isinstance(obj, list):
-        for item in obj:
-            yield from walk_jsonld(item)
+        for item in obj: yield from walk_jsonld(item)
     elif isinstance(obj, dict):
         typ = obj.get("@type")
-        if typ == "Product" or (isinstance(typ, list) and "Product" in typ):
-            yield obj
+        if typ == "Product" or (isinstance(typ, list) and "Product" in typ): yield obj
         for value in obj.values():
-            if isinstance(value, (dict, list)):
-                yield from walk_jsonld(value)
+            if isinstance(value, (dict, list)): yield from walk_jsonld(value)
+
+def deep_find_products(obj):
+    """Find product-like objects in embedded application state without assuming one framework."""
+    found = []
+    if isinstance(obj, dict):
+        keys = {str(k).lower() for k in obj}
+        if ({"title", "name"} & keys) and ({"price", "sellingprice", "mrp", "images", "image"} & keys):
+            found.append(obj)
+        for v in obj.values():
+            found.extend(deep_find_products(v))
+    elif isinstance(obj, list):
+        for v in obj: found.extend(deep_find_products(v))
+    return found
+
+def product_id_from_url(url):
+    query = parse_qs(urlparse(url).query)
+    pid = (query.get("pid") or [None])[0]
+    if pid: return pid
+    match = re.search(r"/p/([a-zA-Z0-9]+)", urlparse(url).path)
+    return match.group(1) if match else None
+
+def category_from_url(url):
+    parts = [p for p in urlparse(url).path.split("/") if p]
+    return parts[-2] if len(parts) >= 2 and parts[-1].startswith("p") else (parts[-1] if parts else None)
 
 async def open_page(browser, url):
     page = await browser.new_page(user_agent=settings.user_agent, viewport={"width": 1440, "height": 1000})
     response = await page.goto(url, wait_until="domcontentloaded", timeout=settings.navigation_timeout_ms)
-    await page.wait_for_timeout(1800)
+    if response and response.status in (403, 429):
+        await page.close()
+        raise RuntimeError(f"Flipkart returned HTTP {response.status}; stopping to respect access controls.")
+    await page.wait_for_timeout(1500)
     return page, response
+
+async def extract_product_page(page, url, category_url=None):
+    payload = await page.evaluate("""() => {
+      const metas = {};
+      document.querySelectorAll('meta').forEach(m => {
+        const k = m.getAttribute('property') || m.getAttribute('name');
+        if (k && m.content) metas[k] = m.content;
+      });
+      const jsonld = [...document.querySelectorAll('script[type="application/ld+json"]')]
+        .map(s => { try { return JSON.parse(s.textContent); } catch(e) { return null; } }).filter(Boolean);
+      const embedded = [];
+      for (const s of document.scripts) {
+        const t = s.textContent || '';
+        if (t.length > 100 && (t.includes('productInfo') || t.includes('sellingPrice') || t.includes('mrp') || t.includes('productData'))) {
+          try { embedded.push(JSON.parse(t)); } catch(e) {}
+        }
+      }
+      const specs = {};
+      document.querySelectorAll('table tr').forEach(tr => {
+        const cells = [...tr.querySelectorAll('th,td')].map(x => (x.innerText || '').trim()).filter(Boolean);
+        if (cells.length >= 2) specs[cells[0]] = cells.slice(1).join(' ');
+      });
+      document.querySelectorAll('._1h-YnS, ._3k-BhJ, ._14cfIKO, ._2RngUh').forEach(section => {
+        const heading = section.querySelector('div,span');
+        const label = (heading?.innerText || '').trim();
+        if (label) {
+          const pairs = [...section.querySelectorAll('tr')];
+          pairs.forEach(tr => {
+            const c = [...tr.querySelectorAll('td,th')].map(x => (x.innerText || '').trim()).filter(Boolean);
+            if (c.length >= 2) specs[c[0]] = c.slice(1).join(' ');
+          });
+        }
+      });
+      const images = [...document.querySelectorAll('img')].map(i => i.getAttribute('src') || i.getAttribute('data-src'))
+        .filter(x => x && /rukmini|flixcart|image/i.test(x));
+      const text = document.body?.innerText || '';
+      return {title:document.title, metas, jsonld, embedded, specs, images:[...new Set(images)], bodyText:text.slice(0,30000),
+        bodyHtml:document.querySelector('meta[property="og:description"]')?.content || null,
+        canonical:document.querySelector('link[rel="canonical"]')?.href || location.href};
+    }""")
+    jsonld_products = list(walk_jsonld(payload.get("jsonld", [])))
+    embedded_products = []
+    for state in payload.get("embedded", []): embedded_products.extend(deep_find_products(state))
+    product = jsonld_products[0] if jsonld_products else (embedded_products[0] if embedded_products else {})
+    offers = product.get("offers", {}) if isinstance(product, dict) else {}
+    if isinstance(offers, list): offers = offers[0] if offers else {}
+    aggregate = product.get("aggregateRating", {}) if isinstance(product, dict) else {}
+    if not isinstance(aggregate, dict): aggregate = {}
+    metas = payload.get("metas", {})
+    body = payload.get("bodyText", "")
+    name = clean_text(product.get("name") or product.get("title")) or metas.get("og:title") or payload.get("title")
+    brand = product.get("brand")
+    if isinstance(brand, dict): brand = brand.get("name")
+    brand = clean_text(brand)
+    attrs = dict(payload.get("specs") or {})
+    for key, val in (product.get("additionalProperty") or []):
+        if isinstance(val, dict) and val.get("name"): attrs[clean_text(val["name"])] = clean_text(val.get("value"))
+    images = product.get("image") or payload.get("images") or []
+    if isinstance(images, str): images = [images]
+    images = list(dict.fromkeys([x for x in images if isinstance(x, str)]))
+    main_image = metas.get("og:image") or (images[0] if images else None)
+    if main_image and main_image not in images: images.insert(0, main_image)
+    price = number(offers.get("price") if isinstance(offers, dict) else None)
+    if price is None:
+        price = number(product.get("price") or product.get("sellingPrice"))
+    if price is None:
+        match = PRICE_RE.search(body)
+        price = number(match.group(1)) if match else None
+    mrp = number(product.get("mrp") or product.get("regularPrice") or product.get("listPrice"))
+    rating = number(aggregate.get("ratingValue") or product.get("ratingValue"))
+    reviews = number(aggregate.get("reviewCount") or aggregate.get("ratingCount") or product.get("reviewCount"))
+    description = clean_text(product.get("description")) or metas.get("og:description")
+    description_html = f"<p>{description}</p>" if description else None
+    availability = str(offers.get("availability", "")).lower() if isinstance(offers, dict) else ""
+    in_stock = True if "instock" in availability else (False if "outofstock" in availability else None)
+    if in_stock is None:
+        in_stock = not bool(re.search(r"out of stock|currently unavailable", body, re.I))
+    pid = product_id_from_url(url)
+    sku = clean_text(product.get("sku") or product.get("productId") or pid)
+    mpn = clean_text(product.get("mpn") or attrs.get("Model Number") or attrs.get("Model Name"))
+    warranty = clean_text(attrs.get("Warranty Summary") or attrs.get("Warranty"))
+    color = clean_text(attrs.get("Color") or attrs.get("Colour"))
+    weight = clean_text(attrs.get("Weight") or attrs.get("Net Weight"))
+    rating_match = re.search(r"(\d(?:\.\d)?)\s*★", body)
+    if rating is None and rating_match: rating = number(rating_match.group(1))
+    review_match = re.search(r"([\d,]+)\s*(?:Ratings|Reviews)", body, re.I)
+    if reviews is None and review_match: reviews = number(review_match.group(1))
+    seller = None
+    seller_match = re.search(r"Sold By\s*([\w .&'-]+)", body, re.I)
+    if seller_match: seller = clean_text(seller_match.group(1))
+    return {
+      "url": url.split("?")[0], "product_id": pid, "name": clean_text(name),
+      "price": price, "regular_price": mrp, "currency": clean_text(offers.get("priceCurrency") if isinstance(offers,dict) else None) or "INR",
+      "in_stock": in_stock, "sku": sku, "mpn": mpn, "brand": brand,
+      "category": category_from_url(url), "main_image": main_image, "images": images,
+      "description": description, "description_html": description_html, "color": color,
+      "weight": weight, "features": [], "attributes": attrs,
+      "rating_value": rating, "review_count": int(reviews) if reviews is not None else None,
+      "seller_name": seller, "canonical_url": payload.get("canonical") or url.split("?")[0],
+      "scraped_at": datetime.now(timezone.utc).isoformat(),
+      "seller_rating_value": None, "seller_tenure": None, "warranty": warranty,
+      "source": "flipkart", "source_product_id": pid, "title": clean_text(name),
+      "selling_price": price, "mrp": mrp, "rating": rating, "model": mpn,
+      "mpn": mpn, "description_text": description, "image_urls": images,
+      "specifications": attrs, "category_url": category_url, "scrape_status": "success",
+      "raw_json": {"page_meta": metas, "jsonld": payload.get("jsonld"), "embedded_state": payload.get("embedded")}
+    }
 
 async def scrape_category(url, max_pages=3):
     found = {}
@@ -51,14 +180,11 @@ async def scrape_category(url, max_pages=3):
                 page_url = url if page_no == 0 else add_page(url, page_no + 1)
                 page, response = await open_page(browser, page_url)
                 try:
-                    if response and response.status in (403, 429):
-                        raise RuntimeError(f"Flipkart returned HTTP {response.status}; stopping to respect access controls.")
-                    links = await page.locator("a[href*='/p/']").evaluate_all(
-                        "(els) => els.map(a => a.href).filter(Boolean)"
-                    )
+                    links = await page.locator("a[href*='/p/']").evaluate_all("(els) => els.map(a => a.href).filter(Boolean)")
                     for link in links:
                         clean = link.split("?")[0]
-                        if urlparse(clean).netloc.endswith("flipkart.com") and PRODUCT_PATH.search(urlparse(clean).path):
+                        parsed = urlparse(clean)
+                        if parsed.netloc.endswith("flipkart.com") and PRODUCT_PATH.search(parsed.path):
                             found[clean] = {"url": clean, "category_url": url}
                 finally:
                     await page.close()
@@ -69,60 +195,15 @@ async def scrape_category(url, max_pages=3):
 
 def add_page(url, page_no):
     sep = "&" if "?" in url else "?"
-    return f"{url}{sep} page={page_no}".replace(" ", "")
+    return f"{url}{sep}page={page_no}"
 
 async def scrape_product(url, category_url=None):
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=settings.headless)
         try:
-            page, response = await open_page(browser, url)
+            page, _ = await open_page(browser, url)
             try:
-                if response and response.status in (403, 429):
-                    raise RuntimeError(f"Flipkart returned HTTP {response.status}; stopping to respect access controls.")
-                payload = await page.evaluate("""() => {
-                  const metas = {};
-                  document.querySelectorAll('meta').forEach(m => {
-                    const k = m.getAttribute('property') || m.getAttribute('name');
-                    if (k && m.content) metas[k] = m.content;
-                  });
-                  const jsonld = [...document.querySelectorAll('script[type="application/ld+json"]')]
-                    .map(s => { try { return JSON.parse(s.textContent); } catch(e) { return null; } }).filter(Boolean);
-                  return {title: document.title, metas, jsonld, bodyText: document.body.innerText.slice(0, 12000)};
-                }""")
-                product = next(walk_jsonld(payload["jsonld"]), {})
-                offers = product.get("offers", {})
-                if isinstance(offers, list):
-                    offers = offers[0] if offers else {}
-                aggregate = product.get("aggregateRating", {})
-                title = clean_text(product.get("name")) or payload["metas"].get("og:title") or payload["title"]
-                image = product.get("image") or payload["metas"].get("og:image")
-                if isinstance(image, str): images = [image]
-                else: images = image or []
-                description = clean_text(product.get("description")) or payload["metas"].get("og:description")
-                price = number(offers.get("price") if isinstance(offers, dict) else None)
-                rating = number(aggregate.get("ratingValue"))
-                reviews = number(aggregate.get("reviewCount") or aggregate.get("ratingCount"))
-                return {
-                    "source": "flipkart",
-                    "source_product_id": None,
-                    "url": url.split("?")[0],
-                    "title": title,
-                    "brand": clean_text(product.get("brand", {}).get("name") if isinstance(product.get("brand"), dict) else product.get("brand")),
-                    "rating": rating,
-                    "review_count": int(reviews) if reviews is not None else None,
-                    "selling_price": price,
-                    "mrp": None,
-                    "currency": clean_text(offers.get("priceCurrency") if isinstance(offers, dict) else None) or "INR",
-                    "model": clean_text(product.get("model")),
-                    "mpn": clean_text(product.get("mpn") or product.get("sku")),
-                    "description": description,
-                    "image_urls": images,
-                    "specifications": {},
-                    "category_url": category_url,
-                    "scraped_at": datetime.now(timezone.utc).isoformat(),
-                    "scrape_status": "success",
-                    "raw_json": payload
-                }
+                return await extract_product_page(page, url, category_url)
             finally:
                 await page.close()
         finally:
