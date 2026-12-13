@@ -1,4 +1,5 @@
 from typing import List
+import asyncio, contextlib
 import os, secrets
 from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel, HttpUrl, Field
@@ -6,7 +7,19 @@ from app.db import init_db
 from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
 from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
-from app.jobs import create_bulk_job, get_bulk_job
+from app.jobs import create_bulk_job, get_bulk_job, worker_loop
+
+_worker_task = None
+
+async def _run_worker_supervisor():
+    while True:
+        try:
+            await worker_loop()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print('Background worker crashed; restarting in 5 seconds: ' + str(exc), flush=True)
+            await asyncio.sleep(5)
 
 app = FastAPI(
     title="Flipkart Sourcing Agent API",
@@ -15,8 +28,19 @@ app = FastAPI(
 )
 
 @app.on_event("startup")
-def startup():
+async def startup():
+    global _worker_task
     init_db()
+    _worker_task = asyncio.create_task(_run_worker_supervisor())
+
+@app.on_event("shutdown")
+async def shutdown():
+    global _worker_task
+    if _worker_task:
+        _worker_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await _worker_task
+        _worker_task = None
 
 class CategoryRequest(BaseModel):
     url: HttpUrl
