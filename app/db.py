@@ -1,5 +1,5 @@
 import os
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.engine import Engine
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./flipkart_scraper.db")
@@ -83,6 +83,19 @@ def init_db():
         )
         """))
         con.execute(text("CREATE INDEX IF NOT EXISTS ix_bulk_job_items_status ON bulk_job_items(job_id, status, id)"))
+        # Additive migration: preserve existing rows while adding complete Actor fields.
+        product_columns = {
+            "in_stock": "BOOLEAN", "category": "TEXT", "main_image": "TEXT",
+            "description_html": "TEXT", "color": "TEXT", "weight": "TEXT",
+            "features": "TEXT", "attributes": "TEXT", "seller_name": "TEXT",
+            "canonical_url": "TEXT", "seller_rating_value": "DOUBLE PRECISION",
+            "seller_tenure": "TEXT", "warranty": "TEXT", "sku": "TEXT"
+        }
+        existing_columns = {column["name"] for column in inspect(con).get_columns("products")}
+        for column_name, column_type in product_columns.items():
+            if column_name not in existing_columns:
+                con.execute(text(f"ALTER TABLE products ADD COLUMN {column_name} {column_type}"))
+
         con.execute(text(f"""
         CREATE TABLE IF NOT EXISTS scrape_jobs (
             id {job_id_type},
