@@ -118,8 +118,11 @@ async def extract_product_page(page, url, category_url=None):
     if isinstance(brand, dict): brand = brand.get("name")
     brand = clean_text(brand)
     attrs = dict(payload.get("specs") or {})
-    for key, val in (product.get("additionalProperty") or []):
-        if isinstance(val, dict) and val.get("name"): attrs[clean_text(val["name"])] = clean_text(val.get("value"))
+    additional = product.get("additionalProperty") or []
+    if isinstance(additional, dict): additional = [additional]
+    for prop in additional:
+        if isinstance(prop, dict) and prop.get("name"):
+            attrs[clean_text(prop["name"])] = clean_text(prop.get("value"))
     images = product.get("image") or payload.get("images") or []
     if isinstance(images, str): images = [images]
     images = list(dict.fromkeys([x for x in images if isinstance(x, str)]))
