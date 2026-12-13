@@ -37,7 +37,9 @@ class ApifyProductDetailsRequest(BaseModel):
 
 class BulkJobRequest(BaseModel):
     urls: List[HttpUrl] = Field(min_length=1, max_length=30000)
-    batch_size: int = Field(default=50, ge=10, le=50)
+    batch_size: int = Field(default=20, ge=5, le=50)
+    concurrency: int = Field(default=2, ge=1, le=3)
+    category_url: HttpUrl | None = None
 
 def require_api_key(api_key: str | None = Header(default=None, alias="X-API-Key")):
     expected = os.getenv("API_KEY")
@@ -163,22 +165,20 @@ async def apify_flipkart_product_details(req: ApifyProductDetailsRequest, _auth=
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Apify integration failed: {str(exc)}")
 
-@app.post("/jobs/apify/flipkart")
-def submit_apify_bulk_job(req: BulkJobRequest, _auth=Depends(require_api_key)):
+@app.post("/jobs/flipkart")
+def submit_native_bulk_job(req: BulkJobRequest, _auth=Depends(require_api_key)):
     urls = list(dict.fromkeys(str(u) for u in req.urls))
     for url in urls:
         validate_flipkart_url(url)
-    if not is_configured():
-        raise HTTPException(status_code=503, detail="APIFY_API_TOKEN is not configured in Render Environment.")
-    job_id = create_bulk_job(urls, req.batch_size)
-    return {"job_id": job_id, "status": "queued", "submitted_urls": len(req.urls),
-            "unique_urls": len(urls), "batch_size": req.batch_size,
-            "estimated_actor_cost_usd": round(len(urls) * 0.005, 2),
+    job_id = create_bulk_job(urls, req.batch_size, req.concurrency, str(req.category_url) if req.category_url else None)
+    return {"provider": "native_playwright", "job_id": job_id, "status": "queued",
+            "submitted_urls": len(req.urls), "unique_urls": len(urls),
+            "batch_size": req.batch_size, "concurrency": req.concurrency,
             "status_url": f"/jobs/{job_id}"}
 
 @app.get("/jobs/{job_id}")
-def bulk_job_status(job_id: str, _auth=Depends(require_api_key)):
-    job = get_bulk_job(job_id)
+def bulk_job_status(job_id: str, offset: int = 0, limit: int = 100, _auth=Depends(require_api_key)):
+    job = get_bulk_job(job_id, max(0, offset), max(1, min(limit, 500)))
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
