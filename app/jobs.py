@@ -103,6 +103,15 @@ async def process_job(job_id, concurrency=2):
             with engine.begin() as con:
                 con.execute(text("UPDATE bulk_job_items SET status='blocked',error='Not attempted after source returned HTTP 403/429',updated_at=:t WHERE job_id=:j AND status='queued'"),
                             {"t":now(),"j":job_id})
+                counts=con.execute(text("""SELECT
+                  SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) ok,
+                  SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) bad,
+                  SUM(CASE WHEN status='blocked' THEN 1 ELSE 0 END) blocked
+                  FROM bulk_job_items WHERE job_id=:j"""),{"j":job_id}).mappings().one()
+                con.execute(text("UPDATE bulk_jobs SET status='blocked_by_source',successful=:ok,failed=:bad,processed_urls=:n,finished_at=:t WHERE id=:j"),
+                            {"ok":int(counts["ok"] or 0),"bad":int(counts["bad"] or 0),
+                             "n":int(counts["ok"] or 0)+int(counts["bad"] or 0)+int(counts["blocked"] or 0),
+                             "t":now(),"j":job_id})
             return
         await asyncio.sleep(1)
 
