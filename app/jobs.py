@@ -3,13 +3,13 @@ from datetime import datetime, timezone
 import uuid
 from sqlalchemy import text
 from app.db import engine
-from app.apify_provider import fetch_product_details, ApifyActorError, ApifyConfigurationError
 from app.repository import save_product
+from app.scraper import scrape_products_batch
 
 def now():
     return datetime.now(timezone.utc).isoformat()
 
-def create_bulk_job(urls, batch_size=50):
+def create_bulk_job(urls, batch_size=20, concurrency=2, category_url=None):
     job_id = str(uuid.uuid4())
     stamp = now()
     with engine.begin() as con:
@@ -19,75 +19,102 @@ def create_bulk_job(urls, batch_size=50):
                     [{"j":job_id,"u":url,"t":stamp} for url in urls])
     return job_id
 
-def get_bulk_job(job_id):
+def get_bulk_job(job_id, offset=0, limit=100):
     with engine.connect() as con:
         row=con.execute(text("SELECT * FROM bulk_jobs WHERE id=:id"),{"id":job_id}).mappings().first()
         if not row: return None
         result=dict(row)
-        result["items"]=[dict(x) for x in con.execute(text("SELECT url,status,product_id,error,attempts FROM bulk_job_items WHERE job_id=:id ORDER BY id LIMIT 100"),{"id":job_id}).mappings().all()]
-        result["items_preview_limit"]=100
+        counts=con.execute(text("""SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END) AS queued,
+          SUM(CASE WHEN status='processing' THEN 1 ELSE 0 END) AS processing,
+          SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) AS success,
+          SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
+          SUM(CASE WHEN status='blocked' THEN 1 ELSE 0 END) AS blocked
+          FROM bulk_job_items WHERE job_id=:id"""),{"id":job_id}).mappings().one()
+        result["counts"]={k:int(v or 0) for k,v in counts.items()}
+        result["items"]=[dict(x) for x in con.execute(text("SELECT url,status,product_id,error,attempts FROM bulk_job_items WHERE job_id=:id ORDER BY id LIMIT :lim OFFSET :off"),{"id":job_id,"lim":limit,"off":offset}).mappings().all()]
+        result["items_offset"]=offset
+        result["items_limit"]=limit
         return result
 
-async def process_job(job_id):
+def _claim_batch(job_id, batch_size):
     with engine.begin() as con:
-        con.execute(text("UPDATE bulk_jobs SET status='running',started_at=COALESCE(started_at,:t) WHERE id=:id"),{"id":job_id,"t":now()})
+        # The single worker claims queued rows in a short transaction; checkpoints are durable per URL.
+        rows=con.execute(text("SELECT id,url,attempts FROM bulk_job_items WHERE job_id=:j AND status='queued' ORDER BY id LIMIT :n"),
+                         {"j":job_id,"n":batch_size}).mappings().all()
+        if not rows: return []
+        ids=[r["id"] for r in rows]
+        for row in rows:
+            con.execute(text("UPDATE bulk_job_items SET status='processing',attempts=attempts+1,updated_at=:t WHERE id=:id"),
+                        {"t":now(),"id":row["id"]})
+        return [dict(r) for r in rows]
+
+async def process_job(job_id, concurrency=2):
+    with engine.begin() as con:
+        con.execute(text("UPDATE bulk_jobs SET status='running',started_at=COALESCE(started_at,:t) WHERE id=:id"),
+                    {"id":job_id,"t":now()})
+        batch_size=con.execute(text("SELECT batch_size FROM bulk_jobs WHERE id=:id"),{"id":job_id}).scalar()
     while True:
-        with engine.begin() as con:
-            job=con.execute(text("SELECT batch_size FROM bulk_jobs WHERE id=:id"),{"id":job_id}).first()
-            if not job: return
-            rows=con.execute(text("SELECT url,attempts FROM bulk_job_items WHERE job_id=:j AND status='queued' ORDER BY id LIMIT :n"),{"j":job_id,"n":job[0]}).mappings().all()
-            if not rows:
-                counts=con.execute(text("""SELECT COUNT(*) AS total,
-                    SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) AS ok,
-                    SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS bad,
-                    SUM(CASE WHEN status='skipped' THEN 1 ELSE 0 END) AS skipped
-                    FROM bulk_job_items WHERE job_id=:j"""),{"j":job_id}).mappings().one()
-                ok=counts["ok"] or 0; bad=counts["bad"] or 0; skipped=counts["skipped"] or 0
-                final="completed" if bad==0 and skipped==0 else ("completed_with_errors" if ok else "failed")
-                con.execute(text("UPDATE bulk_jobs SET status=:s,successful=:ok,failed=:bad,skipped=:sk,processed_urls=:n,finished_at=:t WHERE id=:id"),
-                    {"s":final,"ok":ok,"bad":bad,"sk":skipped,"n":counts["total"],"t":now(),"id":job_id})
-                return
-            for row in rows:
-                con.execute(text("UPDATE bulk_job_items SET status='processing',attempts=attempts+1,updated_at=:t WHERE job_id=:j AND url=:u"),
-                    {"t":now(),"j":job_id,"u":row["url"]})
-        try:
-            products=await fetch_product_details([r["url"] for r in rows])
-            by_url={p.get("url"):p for p in products}
-            for row in rows:
-                item=by_url.get(row["url"])
-                if not item:
-                    status="failed"; pid=None; error="Actor returned no matching product record"
-                else:
-                    try:
-                        pid=save_product(item); status="success"; error=None
-                    except Exception as exc:
-                        pid=None; status="failed"; error=str(exc)[:1000]
-                with engine.begin() as con:
-                    con.execute(text("UPDATE bulk_job_items SET status=:s,product_id=:p,error=:e,updated_at=:t WHERE job_id=:j AND url=:u"),
-                        {"s":status,"p":pid,"e":error,"t":now(),"j":job_id,"u":row["url"]})
-        except ApifyConfigurationError as exc:
+        rows=_claim_batch(job_id, batch_size or 20)
+        if not rows:
             with engine.begin() as con:
-                con.execute(text("UPDATE bulk_job_items SET status='failed',error=:e,updated_at=:t WHERE job_id=:j AND status='processing'"),
-                    {"e":str(exc)[:1000],"t":now(),"j":job_id})
-                con.execute(text("UPDATE bulk_jobs SET status='failed',error=:e,finished_at=:t WHERE id=:j"),
-                    {"e":str(exc)[:1000],"t":now(),"j":job_id})
+                counts=con.execute(text("""SELECT
+                  SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END) q,
+                  SUM(CASE WHEN status='processing' THEN 1 ELSE 0 END) p,
+                  SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) ok,
+                  SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) bad,
+                  SUM(CASE WHEN status='blocked' THEN 1 ELSE 0 END) blocked
+                  FROM bulk_job_items WHERE job_id=:j"""),{"j":job_id}).mappings().one()
+                if (counts["q"] or 0) or (counts["p"] or 0):
+                    return
+                ok=int(counts["ok"] or 0); bad=int(counts["bad"] or 0); blocked=int(counts["blocked"] or 0)
+                final="completed" if bad==0 and blocked==0 else ("completed_with_errors" if ok else "failed")
+                con.execute(text("UPDATE bulk_jobs SET status=:s,successful=:ok,failed=:bad,processed_urls=:n,finished_at=:t WHERE id=:id"),
+                            {"s":final,"ok":ok,"bad":bad+blocked,"n":ok+bad+blocked,"t":now(),"id":job_id})
             return
-        except ApifyActorError as exc:
+
+        results=await scrape_products_batch([r["url"] for r in rows], concurrency=concurrency)
+        by_url={r["url"]:r for r in results}
+        source_blocked=any(r["blocked"] for r in results)
+        for row in rows:
+            result=by_url.get(row["url"],{})
+            if result.get("data"):
+                try:
+                    product_id=save_product(result["data"])
+                    status="success"; error=None
+                except Exception as exc:
+                    product_id=None; status="failed"; error=str(exc)[:1000]
+            else:
+                product_id=None
+                error=result.get("error") or "No extraction result"
+                if result.get("blocked"):
+                    status="blocked"
+                elif row["attempts"] < 2 and any(x in error.lower() for x in ("timeout","temporarily","connection reset","502","503","504")):
+                    status="queued"
+                else:
+                    status="failed"
             with engine.begin() as con:
-                con.execute(text("""UPDATE bulk_job_items SET status=CASE WHEN attempts<3 THEN 'queued' ELSE 'failed' END,
-                    error=:e,updated_at=:t WHERE job_id=:j AND status='processing'"""),
-                    {"e":str(exc)[:1000],"t":now(),"j":job_id})
-            await asyncio.sleep(20)
-        with engine.begin() as con:
-            count=con.execute(text("SELECT COUNT(*) FROM bulk_job_items WHERE job_id=:j AND status IN ('success','failed','skipped')"),{"j":job_id}).scalar_one()
-            con.execute(text("UPDATE bulk_jobs SET processed_urls=:n WHERE id=:j"),{"n":count,"j":job_id})
+                con.execute(text("UPDATE bulk_job_items SET status=:s,product_id=:p,error=:e,updated_at=:t WHERE id=:id"),
+                            {"s":status,"p":product_id,"e":error,"t":now(),"id":row["id"]})
+        if source_blocked:
+            # Do not keep requesting a source that has returned an access restriction.
+            with engine.begin() as con:
+                con.execute(text("UPDATE bulk_job_items SET status='blocked',error='Not attempted after source returned HTTP 403/429',updated_at=:t WHERE job_id=:j AND status='queued'"),
+                            {"t":now(),"j":job_id})
+            return
+        await asyncio.sleep(1)
 
 async def worker_loop():
+    # Recover interrupted checkpoints after a worker restart.
     with engine.begin() as con:
-        con.execute(text("UPDATE bulk_job_items SET status='queued',updated_at=:t WHERE status='processing' AND job_id IN (SELECT id FROM bulk_jobs WHERE status='running')"),{"t":now()})
+        con.execute(text("UPDATE bulk_job_items SET status='queued',updated_at=:t WHERE status='processing' AND job_id IN (SELECT id FROM bulk_jobs WHERE status='running')"),
+                    {"t":now()})
         con.execute(text("UPDATE bulk_jobs SET status='queued' WHERE status='running'"))
     while True:
         with engine.connect() as con:
             row=con.execute(text("SELECT id FROM bulk_jobs WHERE status='queued' ORDER BY created_at LIMIT 1")).first()
-        if row: await process_job(row[0])
-        else: await asyncio.sleep(5)
+        if row:
+            await process_job(row[0])
+        else:
+            await asyncio.sleep(3)
