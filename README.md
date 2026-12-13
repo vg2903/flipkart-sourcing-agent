@@ -8,7 +8,10 @@ A Python + FastAPI starter for collecting product data from Flipkart category pa
 
 - Scrape a Flipkart category URL for product links.
 - Scrape one product URL.
-- Submit up to 500 product URLs in one bulk request.
+- Submit up to 30,000 product URLs as a durable background job.
+- Reuse a Chromium browser across bounded batches (default concurrency 2; maximum 3).
+- Persist per-URL progress and recover interrupted work after worker restarts.
+- Stop a job's remaining queued URLs if Flipkart returns HTTP 403/429.
 - Deduplicate URLs within a bulk request.
 - Store products using URL-based upserts.
 - Use SQLite locally and PostgreSQL in hosted environments.
@@ -36,7 +39,9 @@ Open http://127.0.0.1:8000/docs.
 | GET | `/health` | Health check |
 | POST | `/scrape/category` | Discover and scrape products from a category |
 | POST | `/scrape/product` | Scrape one product URL |
-| POST | `/scrape/products/bulk` | Scrape up to 500 product URLs |
+| POST | `/scrape/products/bulk` | Small synchronous test batches |
+| POST | `/jobs/flipkart` | Queue up to 30,000 URLs for native Playwright extraction |
+| GET | `/jobs/{job_id}?offset=0&limit=100` | Job progress and paginated item results |
 | GET | `/products` | List stored products |
 
 Bulk request example:
@@ -51,6 +56,25 @@ Bulk request example:
 ```
 
 The current bulk endpoint runs sequentially within the HTTP request. It is suitable for initial testing with small batches; a persistent background job queue and job-status endpoints are a planned next step for larger batches.
+
+
+### Native bulk jobs (large imports)
+
+Submit a job to the native Playwright worker (no Apify Actor is used):
+
+```json
+{
+  "urls": ["https://www.flipkart.com/example-product/p/itm123"],
+  "batch_size": 20,
+  "concurrency": 2
+}
+```
+
+The worker runs with `python -m app.worker`. Configure it as a separate always-on background worker using the same `DATABASE_URL` as the API. Use a paid always-on worker for long-running imports; Render free web services can spin down while idle and are not a reliable execution host for a 30K queue. Do not run multiple worker replicas until a database-level atomic claim/lease mechanism is enabled.
+
+The queue stores each URL and checkpoint in PostgreSQL. On restart, items left in `processing` are returned to `queued`. HTTP 403/429 responses stop further requests and mark remaining URLs as blocked rather than attempting to bypass source controls.
+
+Progress is available from `GET /jobs/{job_id}?offset=0&limit=100`; use `counts` for totals and paginate item details with `offset`.
 
 ## Deploy to Render
 
