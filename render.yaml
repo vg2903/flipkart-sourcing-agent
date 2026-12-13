@@ -3,11 +3,13 @@ services:
     name: flipkart-sourcing-agent
     runtime: docker
     plan: free
-    region: singapore
+    region: ohio
     healthCheckPath: /health
     dockerfilePath: ./Dockerfile
     dockerContext: .
     envVars:
+      - key: API_KEY
+        generateValue: true
       - key: HEADLESS
         value: "true"
       - key: REQUEST_DELAY_SECONDS
@@ -22,6 +24,4 @@ services:
 databases:
   - name: flipkart-sourcing-db
     plan: free
-    region: singapore
-    databaseName: flipkart_sourcing
-    user: flipkart_sourcing_user
+    region: ohio
