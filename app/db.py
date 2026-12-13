@@ -71,7 +71,7 @@ def init_db():
         """))
         con.execute(text("""
         CREATE TABLE IF NOT EXISTS bulk_job_items (
-            id BIGSERIAL PRIMARY KEY,
+            id {job_id_type},
             job_id TEXT NOT NULL REFERENCES bulk_jobs(id) ON DELETE CASCADE,
             url TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'queued',
