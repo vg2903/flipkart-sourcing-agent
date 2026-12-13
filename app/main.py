@@ -1,14 +1,16 @@
-import asyncio
-from datetime import datetime, timezone
 from typing import List
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, HttpUrl, Field
-from app.db import init_db, connect
+from app.db import init_db
 from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
 
-app = FastAPI(title="Flipkart Sourcing Scraper", version="0.2.0",
-              description="Category, single-URL and bulk product scraping.")
+app = FastAPI(
+    title="Flipkart Sourcing Agent API",
+    version="0.3.0",
+    description="Flipkart category, product and bulk sourcing API."
+)
+
 @app.on_event("startup")
 def startup():
     init_db()
@@ -33,6 +35,10 @@ def validate_flipkart_url(url: str):
         (parsed.hostname and parsed.hostname.endswith(".flipkart.com"))
     ):
         raise HTTPException(status_code=400, detail=f"Not a Flipkart URL: {url}")
+
+@app.get("/")
+def root():
+    return {"name": "Flipkart Sourcing Agent API", "docs": "/docs", "health": "/health"}
 
 @app.get("/health")
 def health():
@@ -63,13 +69,12 @@ async def product(req: ProductRequest):
 
 @app.post("/scrape/products/bulk")
 async def bulk_products(req: BulkProductsRequest):
-    # Deduplicate while preserving order; validate all URLs before starting.
     urls = list(dict.fromkeys(str(u) for u in req.urls))
     for url in urls:
         validate_flipkart_url(url)
 
     results = []
-    for index, url in enumerate(urls, start=1):
+    for url in urls:
         try:
             data = await scrape_product(url, str(req.category_url) if req.category_url else None)
             product_id = save_product(data)
