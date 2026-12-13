@@ -22,14 +22,15 @@ def normalize_actor_item(item: dict[str, Any]) -> dict[str, Any]:
     if isinstance(images, str):
         images = [images]
     specs = item.get("specifications") or {}
+    general = specs.get("General", {}) if isinstance(specs, dict) else {}
     return {
         "source": "flipkart", "source_product_id": str(pid) if pid else None,
         "url": url, "title": item.get("title"), "brand": item.get("brand"),
         "rating": item.get("rating"), "review_count": item.get("reviewCount") or item.get("ratingCount"),
         "selling_price": item.get("price"), "mrp": item.get("mrp"),
         "currency": item.get("currency") or "INR",
-        "model": item.get("model") or item.get("modelNumber"),
-        "mpn": item.get("mpn") or item.get("sku"),
+        "model": item.get("model") or item.get("modelNumber") or general.get("Model Number") or general.get("Model Name"),
+        "mpn": item.get("mpn") or item.get("sku") or item.get("pid"),
         "description": item.get("description"), "image_urls": images,
         "specifications": specs, "category_url": None,
         "scraped_at": item.get("scrapedAt") or datetime.now(timezone.utc).isoformat(),
@@ -41,6 +42,7 @@ async def fetch_product_details(product_urls: list[str], include_seller_offers: 
     if not token:
         raise ApifyConfigurationError("APIFY_API_TOKEN is not configured on the server.")
     actor_input = {"productUrls": product_urls, "maxItems": len(product_urls)}
+    actor_input["proxyConfiguration"] = {"useApifyProxy": True}
     if include_seller_offers:
         actor_input["includeSellerOffers"] = True
         if pincodes:
