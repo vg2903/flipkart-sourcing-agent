@@ -16,21 +16,21 @@ def is_configured() -> bool:
     return bool(os.getenv("APIFY_API_TOKEN"))
 
 def normalize_actor_item(item: dict[str, Any]) -> dict[str, Any]:
-    pid = item.get("pid") or item.get("productId")
-    url = item.get("url")
-    images = item.get("images") or []
+    pid = item.get("pid") or item.get("productId") or item.get("product_id")
+    url = item.get("url") or item.get("productUrl") or item.get("product_url")
+    images = item.get("images") or item.get("fullImages") or item.get("imageUrls") or []
     if isinstance(images, str):
         images = [images]
     specs = item.get("specifications") or {}
     return {
         "source": "flipkart", "source_product_id": str(pid) if pid else None,
         "url": url, "title": item.get("title"), "brand": item.get("brand"),
-        "rating": item.get("rating"), "review_count": item.get("reviewCount"),
-        "selling_price": item.get("price"), "mrp": item.get("mrp"),
+        "rating": item.get("rating"), "review_count": item.get("reviewCount") or item.get("reviewsCount") or item.get("ratingCount"),
+        "selling_price": item.get("price") or item.get("sellingPrice") or item.get("selling_price"), "mrp": item.get("mrp") or item.get("originalPrice"),
         "currency": item.get("currency") or "INR",
-        "model": item.get("model") or item.get("modelNumber"),
+        "model": item.get("model") or item.get("modelNumber") or item.get("model_name"),
         "mpn": item.get("mpn") or item.get("sku") or pid,
-        "description": item.get("description"), "image_urls": images,
+        "description": item.get("description") or item.get("highlights"), "image_urls": images,
         "specifications": specs, "category_url": None,
         "scraped_at": item.get("scrapedAt") or datetime.now(timezone.utc).isoformat(),
         "scrape_status": item.get("status", "success"), "raw_json": item,
