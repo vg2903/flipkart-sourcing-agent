@@ -1,5 +1,6 @@
 from typing import List
-from fastapi import FastAPI, HTTPException
+import os, secrets
+from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel, HttpUrl, Field
 from app.db import init_db
 from app.scraper import scrape_category, scrape_product
@@ -27,6 +28,12 @@ class BulkProductsRequest(BaseModel):
     urls: List[HttpUrl] = Field(min_length=1, max_length=500)
     category_url: HttpUrl | None = None
 
+def require_api_key(api_key: str | None = Header(default=None, alias="X-API-Key")):
+    expected = os.getenv("API_KEY")
+    # Local development can run without a key. Render Blueprint generates one.
+    if expected and (not api_key or not secrets.compare_digest(api_key, expected)):
+        raise HTTPException(status_code=401, detail="Missing or invalid API key")
+
 def validate_flipkart_url(url: str):
     from urllib.parse import urlparse
     parsed = urlparse(url)
@@ -45,7 +52,7 @@ def health():
     return {"status": "ok"}
 
 @app.post("/scrape/category")
-async def category(req: CategoryRequest):
+async def category(req: CategoryRequest, _auth=Depends(require_api_key)):
     validate_flipkart_url(str(req.url))
     try:
         items = await scrape_category(str(req.url), req.max_pages)
@@ -58,7 +65,7 @@ async def category(req: CategoryRequest):
         raise HTTPException(status_code=502, detail=str(e))
 
 @app.post("/scrape/product")
-async def product(req: ProductRequest):
+async def product(req: ProductRequest, _auth=Depends(require_api_key)):
     validate_flipkart_url(str(req.url))
     try:
         data = await scrape_product(str(req.url), str(req.category_url) if req.category_url else None)
@@ -68,7 +75,7 @@ async def product(req: ProductRequest):
         raise HTTPException(status_code=502, detail=str(e))
 
 @app.post("/scrape/products/bulk")
-async def bulk_products(req: BulkProductsRequest):
+async def bulk_products(req: BulkProductsRequest, _auth=Depends(require_api_key)):
     urls = list(dict.fromkeys(str(u) for u in req.urls))
     for url in urls:
         validate_flipkart_url(url)
@@ -97,5 +104,5 @@ async def bulk_products(req: BulkProductsRequest):
     }
 
 @app.get("/products")
-def products(limit: int = 100):
+def products(limit: int = 100, _auth=Depends(require_api_key)):
     return list_products(max(1, min(limit, 1000)))
