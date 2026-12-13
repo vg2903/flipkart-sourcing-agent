@@ -70,7 +70,7 @@ Submit a job to the native Playwright worker (no Apify Actor is used):
 }
 ```
 
-The worker runs with `python -m app.worker`. Configure it as a separate always-on background worker using the same `DATABASE_URL` as the API. Use a paid always-on worker for long-running imports; Render free web services can spin down while idle and are not a reliable execution host for a 30K queue. Do not run multiple worker replicas until a database-level atomic claim/lease mechanism is enabled.
+The existing FastAPI service starts the queue worker as an in-process background task on startup; no second Render service is required. The queue and per-URL checkpoints are stored in PostgreSQL. The current Render web service is on the Free plan, which may spin down after inactivity; a long import can pause when the instance sleeps and resume after it starts again. For predictable continuous processing, upgrade the existing web service to an always-on plan rather than creating a second worker. Keep a single service instance until a database-level atomic claim/lease mechanism is enabled.
 
 The queue stores each URL and checkpoint in PostgreSQL. On restart, items left in `processing` are returned to `queued`. HTTP 403/429 responses stop further requests and mark remaining URLs as blocked rather than attempting to bypass source controls.
 
