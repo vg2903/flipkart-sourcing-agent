@@ -53,6 +53,36 @@ def init_db():
             raw_json TEXT
         )
         """))
+        con.execute(text("""
+        CREATE TABLE IF NOT EXISTS bulk_jobs (
+            id TEXT PRIMARY KEY,
+            status TEXT NOT NULL,
+            total_urls INTEGER NOT NULL,
+            processed_urls INTEGER NOT NULL DEFAULT 0,
+            successful INTEGER NOT NULL DEFAULT 0,
+            failed INTEGER NOT NULL DEFAULT 0,
+            skipped INTEGER NOT NULL DEFAULT 0,
+            batch_size INTEGER NOT NULL DEFAULT 50,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT
+        )
+        """))
+        con.execute(text("""
+        CREATE TABLE IF NOT EXISTS bulk_job_items (
+            id BIGSERIAL PRIMARY KEY,
+            job_id TEXT NOT NULL REFERENCES bulk_jobs(id) ON DELETE CASCADE,
+            url TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued',
+            product_id BIGINT,
+            error TEXT,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            UNIQUE(job_id, url)
+        )
+        """))
+        con.execute(text("CREATE INDEX IF NOT EXISTS ix_bulk_job_items_status ON bulk_job_items(job_id, status, id)"))
         con.execute(text(f"""
         CREATE TABLE IF NOT EXISTS scrape_jobs (
             id {job_id_type},
