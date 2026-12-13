@@ -81,7 +81,7 @@ async def bulk_products(req: BulkProductsRequest, _auth=Depends(require_api_key)
         validate_flipkart_url(url)
 
     results = []
-    for url in urls:
+    for index, url in enumerate(urls):
         try:
             data = await scrape_product(url, str(req.category_url) if req.category_url else None)
             product_id = save_product(data)
@@ -95,12 +95,32 @@ async def bulk_products(req: BulkProductsRequest, _auth=Depends(require_api_key)
                 ]
             })
         except Exception as exc:
-            results.append({"url": url, "status": "failed", "error": str(exc)})
+            error = str(exc)
+            if "HTTP 429" in error or "HTTP 403" in error:
+                results.append({
+                    "url": url,
+                    "status": "blocked",
+                    "error": error,
+                    "message": "The source site refused this request. The batch was stopped; remaining URLs were not requested."
+                })
+                for remaining_url in urls[index + 1:]:
+                    results.append({
+                        "url": remaining_url,
+                        "status": "skipped",
+                        "reason": "Earlier URL received an access restriction response; no further requests were sent."
+                    })
+                break
+            results.append({"url": url, "status": "failed", "error": error})
+
     success = sum(1 for r in results if r["status"] == "success")
+    blocked = sum(1 for r in results if r["status"] == "blocked")
+    skipped = sum(1 for r in results if r["status"] == "skipped")
+    failed = sum(1 for r in results if r["status"] == "failed")
     return {
-        "status": "completed_with_errors" if success != len(results) else "completed",
+        "status": "blocked_by_source" if blocked else ("completed_with_errors" if failed or skipped else "completed"),
         "submitted": len(req.urls), "unique_urls": len(urls),
-        "successful": success, "failed": len(urls) - success, "results": results
+        "successful": success, "failed": failed, "blocked": blocked,
+        "skipped": skipped, "results": results
     }
 
 @app.get("/products")
