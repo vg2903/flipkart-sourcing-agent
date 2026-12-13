@@ -62,7 +62,9 @@ def init_db():
             successful INTEGER NOT NULL DEFAULT 0,
             failed INTEGER NOT NULL DEFAULT 0,
             skipped INTEGER NOT NULL DEFAULT 0,
-            batch_size INTEGER NOT NULL DEFAULT 50,
+            batch_size INTEGER NOT NULL DEFAULT 20,
+            concurrency INTEGER NOT NULL DEFAULT 2,
+            category_url TEXT,
             error TEXT,
             created_at TEXT NOT NULL,
             started_at TEXT,
@@ -83,6 +85,11 @@ def init_db():
         )
         """))
         con.execute(text("CREATE INDEX IF NOT EXISTS ix_bulk_job_items_status ON bulk_job_items(job_id, status, id)"))
+        job_columns = {"concurrency": "INTEGER NOT NULL DEFAULT 2", "category_url": "TEXT"}
+        existing_job_columns = {column["name"] for column in inspect(con).get_columns("bulk_jobs")}
+        for column_name, column_type in job_columns.items():
+            if column_name not in existing_job_columns:
+                con.execute(text(f"ALTER TABLE bulk_jobs ADD COLUMN {column_name} {column_type}"))
         # Additive migration: preserve existing rows while adding complete Actor fields.
         product_columns = {
             "in_stock": "BOOLEAN", "category": "TEXT", "main_image": "TEXT",
