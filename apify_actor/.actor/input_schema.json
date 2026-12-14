@@ -1,0 +1,58 @@
+{
+  "title": "Flipkart Product Sourcing",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "productUrls": {
+      "title": "Product URLs",
+      "type": "array",
+      "description": "Flipkart product detail URLs containing /p/.",
+      "editor": "stringList",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 30000
+    },
+    "maxProducts": {
+      "title": "Maximum products",
+      "type": "integer",
+      "default": 30000,
+      "minimum": 1,
+      "maximum": 30000
+    },
+    "maxConcurrency": {
+      "title": "Concurrency",
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 2,
+      "description": "Keep conservative; maximum 2."
+    },
+    "requestDelaySecs": {
+      "title": "Delay between requests (seconds)",
+      "type": "number",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 30
+    },
+    "navigationTimeoutSecs": {
+      "title": "Navigation timeout (seconds)",
+      "type": "integer",
+      "default": 35,
+      "minimum": 10,
+      "maximum": 120
+    },
+    "proxyConfiguration": {
+      "title": "Proxy configuration",
+      "type": "object",
+      "editor": "proxy",
+      "default": {
+        "useApifyProxy": true
+      }
+    }
+  },
+  "required": [
+    "productUrls"
+  ]
+}
