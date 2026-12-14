@@ -113,6 +113,39 @@ class ProductNormalizationTests(unittest.TestCase):
         self.assertEqual(result["scraped_at"], actor["scrapedAt"])
         self.assertEqual(result["raw_json"]["unknownActorField"], "preserve")
 
+
+class ProductQualityTests(unittest.TestCase):
+    def test_completeness_counts_only_observed_values(self):
+        from app.quality import product_completeness
+        product = {
+            "product_id": "PID1", "title": "Impact drill", "brand": "Hillgrove",
+            "url": "https://www.flipkart.com/p/1", "selling_price": 3488,
+            "mrp": 10330, "rating": 4.2, "rating_count": 540,
+            "review_count": 125, "seller_name": "Walkers", "mpn": "HYC22",
+            "description": "Hammer drill", "images": ["https://img.test/1.jpg"],
+            "specifications": {"Power": "600W"}, "availability": "IN_STOCK",
+            "scraped_at": "2026-12-14T08:00:00Z", "raw_json": {"pid": "PID1"}
+        }
+        report = product_completeness(product)
+        self.assertEqual(report["checked_fields"], 20)
+        self.assertEqual(report["present_fields"], 17)
+        self.assertEqual(report["missing_fields"], ["category", "discount", "seller_rating"])
+        self.assertEqual(report["completeness_percent"], 85.0)
+        self.assertFalse(report["is_complete"])
+
+    def test_zero_and_false_are_valid_observed_values(self):
+        from app.quality import product_completeness
+        report = product_completeness({"discount_percent": 0, "in_stock": False})
+        self.assertNotIn("discount", report["missing_fields"])
+        self.assertNotIn("availability", report["missing_fields"])
+
+    def test_empty_values_are_missing(self):
+        from app.quality import product_completeness
+        report = product_completeness({"title": "", "images": [], "specifications": {}})
+        self.assertIn("title", report["missing_fields"])
+        self.assertIn("images", report["missing_fields"])
+        self.assertIn("specifications", report["missing_fields"])
+
 class MarketplaceRegistryTests(unittest.TestCase):
     def test_only_implemented_marketplaces_are_advertised(self):
         self.assertEqual(supported_marketplaces(),["flipkart"])
