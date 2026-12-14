@@ -321,7 +321,7 @@ def submit_native_bulk_job(source: str, req: BulkJobRequest, _auth=Depends(requi
         raise HTTPException(status_code=503, detail="Apify is selected but APIFY_API_TOKEN is not configured on the server.")
     job_id = create_bulk_job(urls, req.batch_size, req.concurrency,
                              str(req.category_url) if req.category_url else None, source=source, provider=req.provider)
-    return {"provider": "native", "source": source, "job_id": job_id, "status": "queued",
+    return {"provider": req.provider, "source": source, "job_id": job_id, "status": "queued",
             "submitted_urls": len(req.urls), "unique_urls": len(urls),
             "batch_size": req.batch_size, "concurrency": req.concurrency,
             "status_url": f"/jobs/{job_id}"}
