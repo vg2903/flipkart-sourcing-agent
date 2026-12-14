@@ -8,7 +8,7 @@ from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
 from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
 from app.jobs import create_bulk_job, get_bulk_job, worker_loop
-from app.marketplaces.registry import get_adapter, supported_marketplaces, validate_marketplace_url, validate_marketplace_url
+from app.marketplaces.registry import get_adapter, supported_marketplaces, validate_marketplace_url
 
 _worker_task = None
 
@@ -92,6 +92,25 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+@app.get("/health/database")
+def database_health():
+    from sqlalchemy import inspect, text
+    try:
+        with engine.connect() as con:
+            con.execute(text("SELECT 1"))
+            inspector = inspect(con)
+            product_columns = {c["name"] for c in inspector.get_columns("products")}
+            job_columns = {c["name"] for c in inspector.get_columns("bulk_jobs")}
+            required_products = {"source", "source_product_id", "url", "title", "brand", "rating", "review_count", "selling_price", "mrp", "currency", "model", "mpn", "description", "image_urls", "specifications", "category_url", "scraped_at", "scrape_status", "raw_json", "in_stock", "category", "main_image", "description_html", "color", "weight", "features", "attributes", "seller_name", "canonical_url", "seller_rating_value", "seller_tenure", "warranty", "sku", "gtin", "breadcrumbs", "breadcrumb_urls", "seller_url", "variants", "size", "material", "style"}
+            required_jobs = {"id", "status", "total_urls", "processed_urls", "successful", "failed", "skipped", "batch_size", "concurrency", "category_url", "source", "error", "created_at", "started_at", "finished_at"}
+            missing = sorted((required_products - product_columns) | (required_jobs - job_columns))
+            return {"status": "ok" if not missing else "schema_incomplete", "dialect": engine.dialect.name,
+                    "missing_columns": missing, "product_column_count": len(product_columns),
+                    "job_column_count": len(job_columns)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail={"status":"unavailable","error":str(exc)[:300]})
+
 
 @app.post("/scrape/category")
 async def category(req: CategoryRequest, _auth=Depends(require_api_key)):
