@@ -330,24 +330,23 @@ def submit_native_bulk_job(source: str, req: BulkJobRequest, _auth=Depends(requi
 
 
 @app.post("/jobs/{job_id}/retry")
-def retry_bulk_job(job_id: str, include_blocked: bool = False, _auth=Depends(require_api_key)):
-    """Requeue failed items; blocked items require explicit operator opt-in."""
+def retry_bulk_job(job_id: str, _auth=Depends(require_api_key)):
+    """Requeue failed items only; source-blocked URLs are never automatically retried."""
     from sqlalchemy import text
+    from datetime import datetime, timezone
     with engine.begin() as con:
         job = con.execute(text("SELECT id,status FROM bulk_jobs WHERE id=:id"), {"id": job_id}).first()
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
-        statuses = ["failed"]
-        if include_blocked:
-            statuses.append("blocked")
-        placeholders = ",".join(f":s{i}" for i in range(len(statuses)))
-        params = {"id": job_id, "t": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}
-        params.update({f"s{i}": value for i, value in enumerate(statuses)})
-        result = con.execute(text(f"UPDATE bulk_job_items SET status='queued',error=NULL,updated_at=:t WHERE job_id=:id AND status IN ({placeholders})"), params)
+        result = con.execute(
+            text("UPDATE bulk_job_items SET status='queued',attempts=0,error=NULL,updated_at=:t WHERE job_id=:id AND status='failed'"),
+            {"id": job_id, "t": datetime.now(timezone.utc).isoformat()},
+        )
         retried = result.rowcount or 0
         if retried:
             con.execute(text("UPDATE bulk_jobs SET status='queued',finished_at=NULL,error=NULL WHERE id=:id"), {"id": job_id})
-    return {"job_id": job_id, "requeued": retried, "include_blocked": include_blocked, "status": "queued" if retried else "no_retryable_items"}
+    return {"job_id": job_id, "requeued": retried, "blocked_items_retried": 0,
+            "status": "queued" if retried else "no_retryable_items"}
 
 @app.get("/jobs/{job_id}/export")
 def export_bulk_job(job_id: str, format: str = Query(default="json", pattern=r"^(json|csv|xlsx)$"),
