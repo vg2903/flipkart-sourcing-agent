@@ -112,16 +112,16 @@ The code defines a shared adapter contract in app/marketplaces/base.py, a regist
 
 ## Data fields
 
-The current normalized record includes source, URL, title, brand, rating, review count, selling price, MRP, currency, model, MPN/SKU, description, image URLs, specifications, category URL, scrape timestamp, status, and raw extracted page data.
+The normalized record follows the Flipkart Actor-style schema: source, URL/canonical URL, product ID, SKU, MPN, GTIN, name, brand, category, breadcrumbs and breadcrumb URLs, price, regular price, currency, stock, main image and image gallery, description and HTML, color, size, weight, material, style, features, attributes, rating, review count, seller name/URL/rating/tenure, warranty, variants, scrape timestamp and raw JSON. Fields not exposed by the source remain null or empty; unknown source fields are retained in raw JSON.
 
 Some fields may be missing because Flipkart does not consistently expose them in structured page data. Extraction coverage must be measured against a representative set of live product pages.
 
 ## Important limitations / next engineering steps
 
-- Product extraction is currently based primarily on JSON-LD and Open Graph metadata; MRP, specifications and model identifiers may be missing.
-- Bulk requests are synchronous and should be replaced with a durable background job queue before large crawls.
-- Add authentication and rate limits before exposing write endpoints publicly.
-- Add automated tests, monitoring, retries with backoff, and job history.
+- Product extraction is currently based on JSON-LD, Open Graph metadata, embedded page data and visible product-page/listing elements; field coverage still requires live validation.
+- Listing discovery and product detail extraction are separate operations; discovered listing rows are not automatically promoted to a detail job yet.
+- The in-process queue is single-instance by design. Do not scale the web service to multiple instances until atomic job claiming/leases are implemented.
+- GitHub Actions runs unit tests on pushes and pull requests; inspect the Actions result before treating a commit as validated.
 - Implement and test adapters for Moglix, IndustryBuying and Amazon; they are not enabled yet.
 - Add category mapping against the existing Product Discovery taxonomy.
 
