@@ -163,8 +163,12 @@ async def extract_product_page(page, url, category_url=None):
     review_match = re.search(r"([\d,]+)\s*(?:Ratings|Reviews)", body, re.I)
     if reviews is None and review_match: reviews = number(review_match.group(1))
     seller = None
-    seller_match = re.search(r"Sold By\s*([\w .&'-]+)", body, re.I)
+    seller_match = re.search(r"Sold By\s*([^\n]+)", body, re.I)
     if seller_match: seller = clean_text(seller_match.group(1))
+    tenure_match = re.search(r"(\d+\s+(?:year|month)s?\s+with\s+Flipkart)", body, re.I)
+    seller_tenure = clean_text(tenure_match.group(1)) if tenure_match else None
+    seller_rating_match = re.search(r"(?:seller rating|seller score)[^0-9]{0,20}([0-5](?:\.\d)?)", body, re.I)
+    seller_rating = number(seller_rating_match.group(1)) if seller_rating_match else None
     return {
       "url": url.split("?")[0], "product_id": pid, "name": clean_text(name),
       "price": price, "regular_price": mrp, "currency": clean_text(offers.get("priceCurrency") if isinstance(offers,dict) else None) or "INR",
@@ -183,7 +187,7 @@ async def extract_product_page(page, url, category_url=None):
       "rating_value": rating, "review_count": int(reviews) if reviews is not None else None,
       "seller_name": seller, "canonical_url": payload.get("canonical") or url.split("?")[0],
       "scraped_at": datetime.now(timezone.utc).isoformat(),
-      "seller_rating_value": None, "seller_tenure": None, "warranty": warranty,
+      "seller_rating_value": seller_rating, "seller_tenure": seller_tenure, "warranty": warranty,
       "source": "flipkart", "source_product_id": pid, "title": clean_text(name),
       "selling_price": price, "mrp": mrp, "rating": rating, "model": mpn,
       "mpn": mpn, "description_text": description, "image_urls": images,
@@ -191,24 +195,52 @@ async def extract_product_page(page, url, category_url=None):
       "raw_json": {"page_meta": metas, "jsonld": payload.get("jsonld"), "embedded_state": payload.get("embedded")}
     }
 
-async def scrape_category(url, max_pages=3):
+async def scrape_category(url, max_pages=1):
+    """Return list-level product records from category, search, brand and filtered pages."""
     found = {}
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=settings.headless)
         try:
             for page_no in range(max(1, min(max_pages, 10))):
                 page_url = url if page_no == 0 else add_page(url, page_no + 1)
-                page, response = await open_page(browser, page_url)
+                page, _ = await open_page(browser, page_url)
                 try:
-                    links = await page.locator("a[href*='/p/']").evaluate_all("(els) => els.map(a => a.href).filter(Boolean)")
-                    for link in links:
-                        clean = link.split("?")[0]
-                        parsed = urlparse(clean)
-                        if parsed.netloc.endswith("flipkart.com") and PRODUCT_PATH.search(parsed.path):
-                            found[clean] = {"url": clean, "category_url": url}
+                    cards = await page.locator("a[href*='/p/']").evaluate_all("""(els) => {
+                      const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
+                      return els.map(a => {
+                        let node = a;
+                        for (let i = 0; i < 6 && node && clean(node.innerText).length < 18; i++) node = node.parentElement;
+                        const cardText = clean(node?.innerText || a.innerText);
+                        const img = node?.querySelector('img') || a.querySelector('img');
+                        const image = img?.getAttribute('src') || img?.getAttribute('data-src') || img?.getAttribute('srcset')?.split(',')[0]?.trim().split(' ')[0] || null;
+                        const title = clean(a.getAttribute('title') || a.innerText || img?.getAttribute('alt'));
+                        const price = cardText.match(/(?:₹|Rs\.?\s*)([\d,]+(?:\.\d{1,2})?)/i);
+                        const rating = cardText.match(/([0-5](?:\.\d)?)\s*★/);
+                        const reviews = cardText.match(/([\d,]+)\s*(?:Ratings|Reviews)/i);
+                        return {url:a.href, title, image, cardText:cardText.slice(0,1600),
+                          price:price ? Number(price[1].replace(/,/g,'')) : null,
+                          rating:rating ? Number(rating[1]) : null,
+                          reviews:reviews ? Number(reviews[1].replace(/,/g,'')) : null};
+                      }).filter(x => x.url);
+                    }""")
+                    for card in cards:
+                        clean_url = card["url"].split("?")[0]
+                        parsed = urlparse(clean_url)
+                        if parsed.hostname and (parsed.hostname == "flipkart.com" or parsed.hostname.endswith(".flipkart.com")) and PRODUCT_PATH.search(parsed.path):
+                            pid = product_id_from_url(card["url"])
+                            found[clean_url] = {
+                                "url": clean_url, "canonical_url": clean_url, "product_id": pid,
+                                "name": clean_text(card.get("title")), "price": card.get("price"),
+                                "regular_price": None, "currency": "INR", "in_stock": None,
+                                "sku": pid, "brand": None, "main_image": card.get("image"),
+                                "images": [card["image"]] if card.get("image") else [],
+                                "rating_value": card.get("rating"), "review_count": card.get("reviews"),
+                                "category_url": url, "scraped_at": datetime.now(timezone.utc).isoformat(),
+                                "scrape_status": "listing", "raw_json": {"listing_text": card.get("cardText")}
+                            }
                 finally:
                     await page.close()
-                await asyncio.sleep(settings.request_delay_seconds)
+                await asyncio.sleep(max(0, settings.request_delay_seconds))
         finally:
             await browser.close()
     return list(found.values())
