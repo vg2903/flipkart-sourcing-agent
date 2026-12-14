@@ -1,8 +1,9 @@
 {
   "actorSpecification": 1,
   "fields": {
-    "title": "Flipkart Product Records",
-    "description": "One record per submitted product URL. Null values indicate unavailable source data.",
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "Flipkart product record",
+    "description": "One structured product record per submitted URL. Missing source values remain null.",
     "type": "object",
     "properties": {
       "url": {
@@ -16,12 +17,40 @@
         ],
         "title": "Product ID"
       },
+      "sku": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "SKU"
+      },
+      "mpn": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "MPN / model"
+      },
+      "gtin": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "GTIN"
+      },
       "name": {
         "type": [
           "string",
           "null"
         ],
         "title": "Product name"
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Product title"
       },
       "brand": {
         "type": [
@@ -30,12 +59,31 @@
         ],
         "title": "Brand"
       },
+      "category": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Category"
+      },
+      "breadcrumbs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
       "price": {
         "type": [
           "number",
           "null"
         ],
         "title": "Selling price"
+      },
+      "selling_price": {
+        "type": [
+          "number",
+          "null"
+        ]
       },
       "regular_price": {
         "type": [
@@ -44,27 +92,41 @@
         ],
         "title": "MRP"
       },
+      "mrp": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
       "currency": {
-        "type": "string",
-        "title": "Currency"
+        "type": "string"
       },
       "in_stock": {
         "type": [
           "boolean",
           "null"
-        ],
-        "title": "In stock"
+        ]
+      },
+      "availability": {
+        "type": [
+          "string",
+          "null"
+        ]
       },
       "main_image": {
         "type": [
           "string",
           "null"
-        ],
-        "title": "Main image"
+        ]
       },
       "images": {
         "type": "array",
-        "title": "Product images",
+        "items": {
+          "type": "string"
+        }
+      },
+      "image_urls": {
+        "type": "array",
         "items": {
           "type": "string"
         }
@@ -73,55 +135,178 @@
         "type": [
           "string",
           "null"
-        ],
-        "title": "Description"
+        ]
+      },
+      "description_html": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "color": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "size": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "weight": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "material": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "features": {
+        "type": "array",
+        "items": {}
       },
       "attributes": {
-        "type": "object",
-        "title": "Specifications"
+        "type": "object"
+      },
+      "specifications": {
+        "type": "object"
       },
       "rating_value": {
         "type": [
           "number",
           "null"
-        ],
-        "title": "Rating"
+        ]
+      },
+      "rating": {
+        "type": [
+          "number",
+          "null"
+        ]
       },
       "rating_count": {
         "type": [
           "integer",
           "null"
-        ],
-        "title": "Rating count"
+        ]
       },
       "review_count": {
         "type": [
           "integer",
           "null"
-        ],
-        "title": "Review count"
+        ]
       },
       "seller_name": {
         "type": [
           "string",
           "null"
-        ],
-        "title": "Seller"
+        ]
+      },
+      "seller_rating_value": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "seller_tenure": {
+        "type": [
+          "string",
+          "null"
+        ]
       },
       "warranty": {
         "type": [
           "string",
           "null"
-        ],
-        "title": "Warranty"
+        ]
+      },
+      "variants": {
+        "type": "array",
+        "items": {}
+      },
+      "discount_percent": {
+        "type": [
+          "number",
+          "null"
+        ]
       },
       "scraped_at": {
-        "type": "string",
-        "title": "Scraped at"
+        "type": "string"
       },
       "scrape_status": {
-        "type": "string",
-        "title": "Extraction status"
+        "type": "string"
+      },
+      "http_status": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "error": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "raw_json": {
+        "type": "object"
+      }
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "Product overview",
+      "transformation": {
+        "fields": [
+          "name",
+          "brand",
+          "price",
+          "regular_price",
+          "rating_value",
+          "review_count",
+          "in_stock",
+          "main_image",
+          "url",
+          "scrape_status"
+        ]
+      },
+      "display": {
+        "component": "table"
+      }
+    },
+    "details": {
+      "title": "Product details",
+      "transformation": {
+        "fields": [
+          "product_id",
+          "sku",
+          "mpn",
+          "gtin",
+          "category",
+          "breadcrumbs",
+          "currency",
+          "images",
+          "description",
+          "attributes",
+          "features",
+          "warranty",
+          "seller_name",
+          "seller_rating_value",
+          "seller_tenure",
+          "variants",
+          "discount_percent",
+          "scraped_at",
+          "http_status",
+          "error"
+        ]
+      },
+      "display": {
+        "component": "table"
       }
     }
   }
