@@ -131,7 +131,7 @@ async def process_job(job_id, concurrency=2):
                 error=result.get("error") or "No extraction result"
                 if result.get("blocked"):
                     status="blocked"
-                elif row["attempts"] < 2 and any(x in error.lower() for x in ("timeout","temporarily","connection reset","502","503","504")):
+                elif row["attempts"] < 2 and any(x in error.lower() for x in ("timeout","timed-out","timed out","temporarily","connection reset","connection closed","http 500","http 502","http 503","http 504")):
                     status="queued"
                 else:
                     status="failed"
