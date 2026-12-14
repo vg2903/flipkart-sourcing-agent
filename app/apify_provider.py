@@ -193,6 +193,25 @@ async def run_owned_actor(
         return items
 
 
+async def fetch_product_details(
+    product_urls: list[str],
+    include_seller_offers: bool = False,
+    pincodes: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Backward-compatible interface used by the existing product-detail API routes.
+
+    The owned Actor currently accepts product URLs and extraction settings only.
+    Seller-offer and pincode enrichment are not passed because they are not part
+    of its published input schema.
+    """
+    return await run_owned_actor(
+        product_urls,
+        max_concurrency=1,
+        request_delay_secs=3,
+        navigation_timeout_secs=60,
+    )
+
+
 async def fetch_dataset_items(dataset_id: str, offset: int = 0, limit: int = 100) -> list[dict[str, Any]]:
     """Read an existing Apify dataset without starting or billing a new Actor run."""
     headers = _headers()
