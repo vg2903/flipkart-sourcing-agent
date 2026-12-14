@@ -24,6 +24,50 @@ class ProductNormalizationTests(unittest.TestCase):
         self.assertIsNone(result["mpn"])
         self.assertEqual(result["features"],[])
 
+
+    def test_maps_reference_actor_camel_case_fields(self):
+        actor = {
+            "url": "https://www.flipkart.com/sample/p/itm123?pid=ABC123",
+            "pid": "ABC123",
+            "title": "Sample drill",
+            "price": 3488,
+            "mrp": 10330,
+            "currency": "INR",
+            "inStock": True,
+            "brand": "Hillgrove",
+            "category": ["Home Improvement", "Tools", "Power Tools", "Power Drills"],
+            "images": ["https://images.example/1.jpg", "https://images.example/2.jpg"],
+            "sellerName": "WalkersTechnologies",
+            "sellerRating": 3.9,
+            "sellerYears": "6 years with Flipkart",
+            "rating": 4.2,
+            "reviewCount": 125,
+            "highlights": ["1200 W motor"],
+            "specifications": {"General": {"Model Number": "HYC22", "Color": "Black"},
+                               "Dimensions": {"Weight": "5.5 kg"}},
+            "warranty": {"Warranty Summary": "1 year"},
+            "scrapedAt": "2026-12-14T07:00:00Z",
+            "variants": [{"pid": "ABC123"}],
+            "unknownActorField": "preserve"
+        }
+        result = normalize_product(actor, "flipkart")
+        self.assertEqual(result["product_id"], "ABC123")
+        self.assertEqual(result["name"], "Sample drill")
+        self.assertEqual(result["selling_price"], 3488)
+        self.assertEqual(result["mrp"], 10330)
+        self.assertTrue(result["in_stock"])
+        self.assertEqual(result["category"], "Power Drills")
+        self.assertEqual(result["breadcrumbs"], actor["category"])
+        self.assertEqual(result["seller_name"], "WalkersTechnologies")
+        self.assertEqual(result["seller_rating_value"], 3.9)
+        self.assertEqual(result["seller_tenure"], "6 years with Flipkart")
+        self.assertEqual(result["mpn"], "HYC22")
+        self.assertEqual(result["color"], "Black")
+        self.assertEqual(result["weight"], "5.5 kg")
+        self.assertEqual(result["warranty"], "1 year")
+        self.assertEqual(result["scraped_at"], actor["scrapedAt"])
+        self.assertEqual(result["raw_json"]["unknownActorField"], "preserve")
+
 class MarketplaceRegistryTests(unittest.TestCase):
     def test_only_implemented_marketplaces_are_advertised(self):
         self.assertEqual(supported_marketplaces(),["flipkart"])
