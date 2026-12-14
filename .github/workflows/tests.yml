@@ -2,7 +2,7 @@ name: Python tests
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, feat/owned-apify-flipkart-actor]
   pull_request:
 
 jobs:
