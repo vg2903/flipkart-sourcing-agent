@@ -10,12 +10,12 @@ from app.normalization import normalize_product
 def now():
     return datetime.now(timezone.utc).isoformat()
 
-def create_bulk_job(urls, batch_size=20, concurrency=2, category_url=None, source='flipkart'):
+def create_bulk_job(urls, batch_size=20, concurrency=2, category_url=None, source='flipkart', provider='native'):
     job_id = str(uuid.uuid4())
     stamp = now()
     with engine.begin() as con:
-        con.execute(text("INSERT INTO bulk_jobs (id,status,total_urls,batch_size,concurrency,category_url,source,created_at) VALUES (:id,'queued',:n,:b,:c,:cat,:source,:t)"),
-                    {"id":job_id,"n":len(urls),"b":batch_size,"c":concurrency,"cat":category_url,"source":source,"t":stamp})
+        con.execute(text("INSERT INTO bulk_jobs (id,status,total_urls,batch_size,concurrency,category_url,source,provider,created_at) VALUES (:id,'queued',:n,:b,:c,:cat,:source,:provider,:t)"),
+                    {"id":job_id,"n":len(urls),"b":batch_size,"c":concurrency,"cat":category_url,"source":source,"provider":provider,"t":stamp})
         con.execute(text("INSERT INTO bulk_job_items (job_id,url,status,updated_at) VALUES (:j,:u,'queued',:t)"),
                     [{"j":job_id,"u":url,"t":stamp} for url in urls])
     return job_id
@@ -55,8 +55,8 @@ async def process_job(job_id, concurrency=2):
     with engine.begin() as con:
         con.execute(text("UPDATE bulk_jobs SET status='running',started_at=COALESCE(started_at,:t) WHERE id=:id"),
                     {"id":job_id,"t":now()})
-        job_cfg=con.execute(text("SELECT batch_size,concurrency,category_url,source FROM bulk_jobs WHERE id=:id"),{"id":job_id}).first()
-        batch_size, concurrency, category_url, source = job_cfg if job_cfg else (20,2,None,'flipkart')
+        job_cfg=con.execute(text("SELECT batch_size,concurrency,category_url,source,provider FROM bulk_jobs WHERE id=:id"),{"id":job_id}).first()
+        batch_size, concurrency, category_url, source, provider = job_cfg if job_cfg else (20,2,None,'flipkart','native')
         adapter = get_adapter(source)
     while True:
         rows=_claim_batch(job_id, batch_size or 20)
@@ -77,10 +77,21 @@ async def process_job(job_id, concurrency=2):
                             {"s":final,"ok":ok,"bad":bad+blocked,"n":ok+bad+blocked,"t":now(),"id":job_id})
             return
 
-        results=await adapter.scrape_products_batch([r["url"] for r in rows], category_url=category_url, concurrency=concurrency)
-        for result in results:
-            if result.get("data"):
-                result["data"]=normalize_product(result["data"],source,result["url"])
+        batch_urls=[r["url"] for r in rows]
+        if provider == "apify":
+            from app.apify_provider import fetch_product_details
+            actor_items=await fetch_product_details(batch_urls, include_seller_offers=False)
+            by_actor_url={str(x.get("url") or "").split("?")[0]:x for x in actor_items}
+            results=[]
+            for requested_url in batch_urls:
+                item=by_actor_url.get(requested_url.split("?")[0])
+                results.append({"url":requested_url,"data":normalize_product(item,source,requested_url) if item else None,
+                                "error":None if item else "Apify Actor returned no matching product for this URL","blocked":False})
+        else:
+            results=await adapter.scrape_products_batch(batch_urls, category_url=category_url, concurrency=concurrency)
+            for result in results:
+                if result.get("data"):
+                    result["data"]=normalize_product(result["data"],source,result["url"])
         by_url={r["url"]:r for r in results}
         source_blocked=any(r["blocked"] for r in results)
         for row in rows:
