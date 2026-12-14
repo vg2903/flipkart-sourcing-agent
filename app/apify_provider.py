@@ -72,3 +72,33 @@ async def fetch_product_details(product_urls: list[str], include_seller_offers: 
     except ValueError as exc: raise ApifyActorError("Apify returned a non-JSON response.") from exc
     if not isinstance(payload, list): raise ApifyActorError(f"Unexpected Apify dataset response: {str(payload)[:1000]}")
     return [normalize_actor_item(item) for item in payload if isinstance(item, dict)]
+
+
+async def fetch_dataset_items(dataset_id: str, offset: int = 0, limit: int = 100) -> list[dict[str, Any]]:
+    """Read existing Actor dataset items without starting or billing a new Actor run."""
+    token = os.getenv("APIFY_API_TOKEN")
+    if not token:
+        raise ApifyConfigurationError("APIFY_API_TOKEN is not configured on the server.")
+    if not dataset_id or not all(ch.isalnum() or ch in "_-" for ch in dataset_id):
+        raise ApifyActorError("Invalid Apify dataset ID.")
+    url = f"https://api.apify.com/v2/datasets/{dataset_id}/items"
+    headers = {"Authorization": f"Bearer {token}"}
+    params = {"format": "json", "clean": "true", "offset": offset, "limit": limit}
+    timeout = httpx.Timeout(90.0, connect=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.get(url, params=params, headers=headers)
+    if response.status_code in (401, 403):
+        raise ApifyConfigurationError("Apify rejected the token or dataset access.")
+    if response.status_code == 404:
+        raise ApifyActorError("Apify dataset was not found or is not accessible.")
+    if response.status_code == 429:
+        raise ApifyActorError("Apify API rate limit reached. Wait before retrying.")
+    if response.status_code >= 400:
+        raise ApifyActorError(f"Apify dataset API returned HTTP {response.status_code}: {response.text[:1000]}")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise ApifyActorError("Apify dataset returned a non-JSON response.") from exc
+    if not isinstance(payload, list):
+        raise ApifyActorError("Unexpected Apify dataset response; expected a JSON array.")
+    return [normalize_actor_item(item) for item in payload if isinstance(item, dict)]
