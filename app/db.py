@@ -65,6 +65,7 @@ def init_db():
             batch_size INTEGER NOT NULL DEFAULT 20,
             concurrency INTEGER NOT NULL DEFAULT 2,
             category_url TEXT,
+            source TEXT NOT NULL DEFAULT 'flipkart',
             error TEXT,
             created_at TEXT NOT NULL,
             started_at TEXT,
