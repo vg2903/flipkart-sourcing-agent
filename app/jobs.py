@@ -4,17 +4,18 @@ import uuid
 from sqlalchemy import text
 from app.db import engine
 from app.repository import save_product
-from app.scraper import scrape_products_batch
+from app.marketplaces.registry import get_adapter
+from app.normalization import normalize_product
 
 def now():
     return datetime.now(timezone.utc).isoformat()
 
-def create_bulk_job(urls, batch_size=20, concurrency=2, category_url=None):
+def create_bulk_job(urls, batch_size=20, concurrency=2, category_url=None, source='flipkart'):
     job_id = str(uuid.uuid4())
     stamp = now()
     with engine.begin() as con:
-        con.execute(text("INSERT INTO bulk_jobs (id,status,total_urls,batch_size,concurrency,category_url,created_at) VALUES (:id,'queued',:n,:b,:c,:cat,:t)"),
-                    {"id":job_id,"n":len(urls),"b":batch_size,"c":concurrency,"cat":category_url,"t":stamp})
+        con.execute(text("INSERT INTO bulk_jobs (id,status,total_urls,batch_size,concurrency,category_url,source,created_at) VALUES (:id,'queued',:n,:b,:c,:cat,:source,:t)"),
+                    {"id":job_id,"n":len(urls),"b":batch_size,"c":concurrency,"cat":category_url,"source":source,"t":stamp})
         con.execute(text("INSERT INTO bulk_job_items (job_id,url,status,updated_at) VALUES (:j,:u,'queued',:t)"),
                     [{"j":job_id,"u":url,"t":stamp} for url in urls])
     return job_id
@@ -54,8 +55,9 @@ async def process_job(job_id, concurrency=2):
     with engine.begin() as con:
         con.execute(text("UPDATE bulk_jobs SET status='running',started_at=COALESCE(started_at,:t) WHERE id=:id"),
                     {"id":job_id,"t":now()})
-        job_cfg=con.execute(text("SELECT batch_size,concurrency,category_url FROM bulk_jobs WHERE id=:id"),{"id":job_id}).first()
-        batch_size, concurrency, category_url = job_cfg if job_cfg else (20,2,None)
+        job_cfg=con.execute(text("SELECT batch_size,concurrency,category_url,source FROM bulk_jobs WHERE id=:id"),{"id":job_id}).first()
+        batch_size, concurrency, category_url, source = job_cfg if job_cfg else (20,2,None,'flipkart')
+        adapter = get_adapter(source)
     while True:
         rows=_claim_batch(job_id, batch_size or 20)
         if not rows:
@@ -75,11 +77,24 @@ async def process_job(job_id, concurrency=2):
                             {"s":final,"ok":ok,"bad":bad+blocked,"n":ok+bad+blocked,"t":now(),"id":job_id})
             return
 
-        results=await scrape_products_batch([r["url"] for r in rows], category_url=category_url, concurrency=concurrency)
+        results=[]
+        for item in rows:
+            try:
+                data=await adapter.scrape_product(item["url"], category_url)
+                results.append({"url":item["url"],"data":normalize_product(data,source,item["url"]),"error":None,"blocked":False})
+            except Exception as exc:
+                message=str(exc)
+                results.append({"url":item["url"],"data":None,"error":message[:1000],"blocked":("HTTP 403" in message or "HTTP 429" in message)})
+                if "HTTP 403" in message or "HTTP 429" in message:
+                    break
         by_url={r["url"]:r for r in results}
         source_blocked=any(r["blocked"] for r in results)
         for row in rows:
             result=by_url.get(row["url"],{})
+            if row["url"] not in by_url:
+                with engine.begin() as con:
+                    con.execute(text("UPDATE bulk_job_items SET status='blocked',error='Not attempted after an earlier URL was blocked by source',updated_at=:t WHERE id=:id"),{"t":now(),"id":row["id"]})
+                continue
             if result.get("data"):
                 try:
                     product_id=save_product(result["data"])
