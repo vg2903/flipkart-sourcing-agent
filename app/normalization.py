@@ -39,7 +39,7 @@ def normalize_product(item: dict[str, Any], source: str, input_url: str | None =
     category = result.get("category")
     if isinstance(category, (list, tuple)):
         category_parts = [str(x).strip() for x in category if x]
-        category_value = " > ".join(category_parts) or None
+        category_value = category_parts[-1] if category_parts else None
     else:
         category_value = category
 
