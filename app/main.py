@@ -8,7 +8,7 @@ from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
 from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
 from app.jobs import create_bulk_job, get_bulk_job, worker_loop
-from app.marketplaces.registry import get_adapter, supported_marketplaces, validate_marketplace_url
+from app.marketplaces.registry import get_adapter, supported_marketplaces, validate_marketplace_url, validate_marketplace_url
 
 _worker_task = None
 
