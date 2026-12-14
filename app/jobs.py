@@ -4,6 +4,7 @@ import uuid
 from sqlalchemy import text
 from app.db import engine
 from app.repository import save_product
+from app.apify_provider import run_owned_actor
 from app.marketplaces.registry import get_adapter
 from app.normalization import normalize_product
 
@@ -79,18 +80,33 @@ async def process_job(job_id, concurrency=2):
 
         batch_urls=[r["url"] for r in rows]
         if provider == "apify":
-            from app.apify_provider import fetch_product_details
             try:
-                actor_items=await fetch_product_details(batch_urls, include_seller_offers=False)
-                by_actor_url={str(x.get("url") or "").split("?")[0]:x for x in actor_items}
-                results=[]
+                actor_items = await run_owned_actor(
+                    batch_urls,
+                    max_concurrency=concurrency,
+                    request_delay_secs=3,
+                    navigation_timeout_secs=60,
+                )
+                by_actor_url = {}
+                for item in actor_items:
+                    key = (item.get("canonical_url") or item.get("url") or "").split("?")[0].rstrip("/").lower()
+                    if key:
+                        by_actor_url[key] = item
+                results = []
                 for requested_url in batch_urls:
-                    item=by_actor_url.get(requested_url.split("?")[0])
-                    results.append({"url":requested_url,"data":normalize_product(item,source,requested_url) if item else None,
-                                    "error":None if item else "Apify Actor returned no matching product for this URL","blocked":False})
+                    key = requested_url.split("?")[0].rstrip("/").lower()
+                    item = by_actor_url.get(key)
+                    if item:
+                        actor_status = item.get("scrape_status") or "success"
+                        if actor_status in ("navigation_failed", "invalid_url", "blocked_by_source", "not_attempted_after_block"):
+                            results.append({"url": requested_url, "data": None, "error": item.get("error") or actor_status, "blocked": actor_status in ("blocked_by_source", "not_attempted_after_block")})
+                        else:
+                            results.append({"url": requested_url, "data": normalize_product(item, source, requested_url), "error": None, "blocked": False})
+                    else:
+                        results.append({"url": requested_url, "data": None, "error": "Our Apify Actor returned no matching product for this URL", "blocked": False})
             except Exception as exc:
-                # Record provider failures against every URL; keep the worker alive and the job inspectable.
-                results=[{"url":u,"data":None,"error":("Apify provider error: "+str(exc))[:1000],"blocked":False} for u in batch_urls]
+                # Keep each URL checkpoint visible and retry transient provider failures once.
+                results = [{"url": u, "data": None, "error": ("Apify provider error: " + str(exc))[:1000], "blocked": False} for u in batch_urls]
         else:
             results=await adapter.scrape_products_batch(batch_urls, category_url=category_url, concurrency=concurrency)
             for result in results:
