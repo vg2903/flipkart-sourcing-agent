@@ -138,7 +138,7 @@ async def run_owned_actor(
             f"{APIFY_API}/acts/{ACTOR_ID}/runs",
             headers=headers,
             json=actor_input,
-            params={"waitForFinish": "0"},
+            params={"waitForFinish": "0", "timeout": "3600"},
         )
         await _request_error(start, "Apify Actor start")
         try:
