@@ -358,13 +358,7 @@ def export_bulk_job(job_id: str, format: str = Query(default="json", pattern=r"^
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         rows = con.execute(text("""
-            SELECT i.url AS input_url, i.status AS item_status, i.error,
-                   p.source,p.source_product_id,p.url,p.canonical_url,p.title,p.brand,p.category,
-                   p.sku,p.mpn,p.gtin,p.selling_price,p.mrp,p.discount_percent,p.currency,p.in_stock,
-                   p.main_image,p.image_urls,p.description,p.description_html,p.color,p.size,p.weight,
-                   p.material,p.style,p.features,p.attributes,p.specifications,p.rating,p.rating_count,
-                   p.review_count,p.seller_name,p.seller_url,p.seller_rating_value,p.seller_tenure,
-                   p.warranty,p.variants,p.breadcrumbs,p.breadcrumb_urls,p.scrape_status,p.scraped_at,p.raw_json
+            SELECT i.url AS input_url, i.status AS item_status, i.error, p.*
             FROM bulk_job_items i
             LEFT JOIN products p ON p.id=i.product_id
             WHERE i.job_id=:id
