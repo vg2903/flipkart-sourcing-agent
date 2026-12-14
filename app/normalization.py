@@ -5,6 +5,7 @@ Unknown source fields are preserved in raw_json; missing facts are never invente
 """
 from datetime import datetime, timezone
 from typing import Any
+import re
 
 CANONICAL_FIELDS = (
     "source", "url", "canonical_url", "product_id", "sku", "mpn", "gtin",
@@ -45,7 +46,14 @@ def normalize_product(item: dict[str, Any], source: str, input_url: str | None =
 
     name = result.get("name") or result.get("title")
     pid = result.get("product_id") or result.get("source_product_id") or result.get("pid")
-    mpn = result.get("mpn") or _nested(attrs, "General", "Model Number") or attrs.get("Model Number") or _nested(attrs, "General", "Model Name")
+    mpn_raw = result.get("mpn") or _nested(attrs, "General", "Model Number") or attrs.get("Model Number") or _nested(attrs, "General", "Model Name")
+    mpn = str(mpn_raw).strip() if mpn_raw is not None else None
+    # Some marketplace feeds concatenate the model number with nearby specification text.
+    # Prefer a code-like token from that source value, while preserving the original in attributes/raw_json.
+    if mpn and len(mpn) > 40:
+        code = re.search(r"\b[A-Z]{2,}[A-Z0-9-]*\d[A-Z0-9-]*\b", mpn, re.I)
+        if code:
+            mpn = code.group(0)
     gtin = result.get("gtin") or result.get("gtin13") or result.get("gtin12") or result.get("gtin14")
     url = result.get("canonical_url") or result.get("url") or input_url
     price = result.get("price")
