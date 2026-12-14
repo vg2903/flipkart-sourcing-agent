@@ -339,7 +339,7 @@ def products(limit: int = 100, offset: int = 0, q: str | None = None,
     clauses = []
     params = {"limit": max(1, min(limit, 500)), "offset": max(0, offset)}
     if q:
-        clauses.append("(title ILIKE :q OR brand ILIKE :q OR url ILIKE :q OR source_product_id ILIKE :q)")
+        clauses.append("(LOWER(title) LIKE LOWER(:q) OR LOWER(brand) LIKE LOWER(:q) OR LOWER(url) LIKE LOWER(:q) OR LOWER(source_product_id) LIKE LOWER(:q))")
         params["q"] = f"%{q[:200]}%"
     if category:
         clauses.append("category = :category")
@@ -350,7 +350,7 @@ def products(limit: int = 100, offset: int = 0, q: str | None = None,
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     with engine.connect() as con:
         total = con.execute(text("SELECT COUNT(*) FROM products" + where), params).scalar_one()
-        rows = con.execute(text("SELECT * FROM products" + where + " ORDER BY id DESC LIMIT :limit OFFSET :offset"), params).mappings().all()
+        rows = con.execute(text("SELECT id,source,source_product_id,url,title,brand,rating,review_count,selling_price,mrp,currency,category,main_image,scrape_status,scraped_at,in_stock FROM products" + where + " ORDER BY id DESC LIMIT :limit OFFSET :offset"), params).mappings().all()
         return {"total": total, "limit": params["limit"], "offset": params["offset"], "items": [dict(r) for r in rows]}
 
 @app.get("/dashboard/summary")
