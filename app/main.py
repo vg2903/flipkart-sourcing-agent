@@ -3,7 +3,7 @@ import asyncio, contextlib
 import os, secrets
 from fastapi import FastAPI, HTTPException, Header, Depends, Query
 from fastapi.responses import HTMLResponse, Response
-import csv, io, json
+import csv, io, json, re
 from pydantic import BaseModel, HttpUrl, Field
 from app.db import init_db, engine
 from app.scraper import scrape_category, scrape_product
