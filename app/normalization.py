@@ -14,7 +14,14 @@ CANONICAL_FIELDS = (
     "description", "description_html", "color", "size", "weight", "material",
     "style", "features", "attributes", "rating_value", "review_count",
     "seller_name", "seller_url", "seller_rating_value", "seller_tenure",
-    "warranty", "variants", "scraped_at", "raw_json"
+    "warranty", "variants", "scraped_at", "raw_json",
+    "listing_id", "rating_count", "discount_percent", "special_price", "availability",
+    "price_with_offers", "offer_count", "seller_id", "seller_products_sold",
+    "seller_quality_score", "seller_speed_score", "is_flipkart_assured",
+    "is_flipkart_fulfilled", "cod_available", "no_cost_emi", "delivery_by",
+    "delivery_days", "image_count", "video_count", "question_count", "answer_count",
+    "rating_histogram", "parameter_ratings", "policies", "offers",
+    "manufacturer_info", "variant_attributes", "return_policy", "pre_book"
 )
 
 def _nested(data: Any, *keys: str) -> Any:
@@ -68,6 +75,9 @@ def normalize_product(item: dict[str, Any], source: str, input_url: str | None =
     review_count = result.get("review_count")
     if review_count is None:
         review_count = result.get("reviewCount")
+    rating_count = result.get("rating_count")
+    if rating_count is None:
+        rating_count = result.get("ratingCount")
     seller_name = result.get("seller_name") or result.get("sellerName")
     seller_rating = result.get("seller_rating_value")
     if seller_rating is None:
@@ -134,6 +144,35 @@ def normalize_product(item: dict[str, Any], source: str, input_url: str | None =
         "seller_tenure": seller_tenure,
         "warranty": warranty,
         "variants": result.get("variants") or [],
+        "listing_id": result.get("listing_id") or result.get("listingId"),
+        "rating_count": rating_count,
+        "discount_percent": result.get("discount_percent") if result.get("discount_percent") is not None else result.get("discountPercent"),
+        "special_price": result.get("special_price") if result.get("special_price") is not None else result.get("specialPrice"),
+        "availability": result.get("availability"),
+        "price_with_offers": result.get("price_with_offers") if result.get("price_with_offers") is not None else result.get("priceWithOffers"),
+        "offer_count": result.get("offer_count") if result.get("offer_count") is not None else result.get("offerCount"),
+        "seller_id": result.get("seller_id") or result.get("sellerId"),
+        "seller_products_sold": result.get("seller_products_sold") or result.get("sellerProductsSold"),
+        "seller_quality_score": result.get("seller_quality_score") or result.get("sellerQualityScore"),
+        "seller_speed_score": result.get("seller_speed_score") or result.get("sellerSpeedScore"),
+        "is_flipkart_assured": result.get("is_flipkart_assured") if result.get("is_flipkart_assured") is not None else result.get("isFlipkartAssured"),
+        "is_flipkart_fulfilled": result.get("is_flipkart_fulfilled") if result.get("is_flipkart_fulfilled") is not None else result.get("isFlipkartFulfilled"),
+        "cod_available": result.get("cod_available") if result.get("cod_available") is not None else result.get("codAvailable"),
+        "no_cost_emi": result.get("no_cost_emi") if result.get("no_cost_emi") is not None else result.get("noCostEmi"),
+        "delivery_by": result.get("delivery_by") or result.get("deliveryBy"),
+        "delivery_days": result.get("delivery_days") if result.get("delivery_days") is not None else result.get("deliveryDays"),
+        "image_count": result.get("image_count") if result.get("image_count") is not None else result.get("imageCount", len(images)),
+        "video_count": result.get("video_count") if result.get("video_count") is not None else result.get("videoCount"),
+        "question_count": result.get("question_count") if result.get("question_count") is not None else result.get("questionCount"),
+        "answer_count": result.get("answer_count") if result.get("answer_count") is not None else result.get("answerCount"),
+        "rating_histogram": result.get("rating_histogram") or result.get("ratingHistogram"),
+        "parameter_ratings": result.get("parameter_ratings") or result.get("parameterRatings"),
+        "policies": result.get("policies") or [],
+        "offers": result.get("offers") or [],
+        "manufacturer_info": result.get("manufacturer_info") or result.get("manufacturerInfo") or {},
+        "variant_attributes": result.get("variant_attributes") or result.get("variantAttributes") or {},
+        "return_policy": result.get("return_policy") or result.get("returnPolicy"),
+        "pre_book": result.get("pre_book") if result.get("pre_book") is not None else result.get("preBook"),
         "scraped_at": scraped_at or datetime.now(timezone.utc).isoformat(),
         "scrape_status": result.get("scrape_status") or ("success" if result.get("status") in (None, "ok") else result.get("status")),
         "raw_json": result.get("raw_json") if result.get("raw_json") is not None else raw,
