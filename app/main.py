@@ -66,7 +66,7 @@ class ApifyProductDetailsRequest(BaseModel):
 class BulkJobRequest(BaseModel):
     urls: List[HttpUrl] = Field(min_length=1, max_length=30000)
     batch_size: int = Field(default=100, ge=1, le=100)
-    concurrency: int = Field(default=2, ge=1, le=3)
+    concurrency: int = Field(default=1, ge=1, le=2)
     category_url: HttpUrl | None = None
     provider: str = Field(default="apify", pattern=r"^(native|apify)$")
 
