@@ -3,7 +3,7 @@ import asyncio, contextlib
 import os, secrets
 from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel, HttpUrl, Field
-from app.db import init_db
+from app.db import init_db, engine
 from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
 from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
