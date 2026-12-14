@@ -98,7 +98,7 @@ async def process_job(job_id, concurrency=2):
                     item = by_actor_url.get(key)
                     if item:
                         actor_status = item.get("scrape_status") or "success"
-                        if actor_status in ("navigation_failed", "invalid_url", "blocked_by_source", "not_attempted_after_block"):
+                        if actor_status in ("navigation_failed", "invalid_url", "blocked_by_source", "not_attempted_after_block", "failed"):
                             results.append({"url": requested_url, "data": None, "error": item.get("error") or actor_status, "blocked": actor_status in ("blocked_by_source", "not_attempted_after_block")})
                         else:
                             results.append({"url": requested_url, "data": normalize_product(item, source, requested_url), "error": None, "blocked": False})
