@@ -1,7 +1,6 @@
 {
   "actorSpecification": 1,
   "fields": {
-    "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "Flipkart product record",
     "description": "One structured product record per submitted URL. Missing source values remain null.",
     "type": "object",
