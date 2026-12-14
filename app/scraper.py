@@ -130,7 +130,8 @@ async def extract_product_page(page, url, category_url=None):
             attrs[clean_text(prop["name"])] = clean_text(prop.get("value"))
     images = product.get("image") or payload.get("images") or []
     if isinstance(images, str): images = [images]
-    images = list(dict.fromkeys([x for x in images if isinstance(x, str)]))
+    images = [x.get("url") or x.get("contentUrl") if isinstance(x, dict) else x for x in images]
+    images = list(dict.fromkeys([x for x in images if isinstance(x, str) and x.startswith(("http://", "https://"))]))
     main_image = metas.get("og:image") or (images[0] if images else None)
     if main_image and main_image not in images: images.insert(0, main_image)
     price = number(offers.get("price") if isinstance(offers, dict) else None)
@@ -147,7 +148,10 @@ async def extract_product_page(page, url, category_url=None):
     availability = str(offers.get("availability", "")).lower() if isinstance(offers, dict) else ""
     in_stock = True if "instock" in availability else (False if "outofstock" in availability else None)
     if in_stock is None:
-        in_stock = not bool(re.search(r"out of stock|currently unavailable", body, re.I))
+        if re.search(r"out of stock|currently unavailable|sold out", body, re.I):
+            in_stock = False
+        elif re.search(r"add to cart|buy now|in stock", body, re.I):
+            in_stock = True
     pid = product_id_from_url(url)
     sku = clean_text(product.get("sku") or product.get("productId") or pid)
     mpn = clean_text(product.get("mpn") or attrs.get("Model Number") or attrs.get("Model Name"))
