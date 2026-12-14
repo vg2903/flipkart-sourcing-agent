@@ -226,9 +226,14 @@ async def extract_page(page, requested_url: str) -> dict:
     if isinstance(product_images, str):
         product_images = [product_images]
     product_images = [x.get("url") or x.get("contentUrl") if isinstance(x, dict) else x for x in product_images]
+    # JSON-LD Product images are the strongest association with this SKU. Use gallery
+    # candidates only when structured product images are unavailable, to avoid recommendations.
+    gallery_images = product_images or data.get("images", [])
     all_images = list(dict.fromkeys(
-        x for x in [*product_images, *data.get("images", []), meta.get("og:image")]
+        x for x in gallery_images
         if isinstance(x, str) and x.startswith(("http://", "https://"))
+        and re.search(r"/image/\\d+/\\d+/", x)
+        and not re.search(r"\\.svg(?:\\?|$)|static-assets-web|batman-returns|promos/", x, re.I)
     ))
     main_image = _best_image(all_images)
 
@@ -306,6 +311,23 @@ async def extract_page(page, requested_url: str) -> dict:
     warranty = _first_attr(attrs, "Warranty Summary", "Warranty", "Warranty Service Type")
     discount = round((1 - price / mrp) * 100, 2) if price and mrp and mrp > 0 and price <= mrp else None
 
+    # Completeness measures availability of the core sourcing fields, not whether
+    # optional information (such as warranty or variants) exists on every listing.
+    required_checks = {
+        "name": bool(name),
+        "brand": bool(clean(brand) or _first_attr(attrs, "Brand")),
+        "selling_price": price is not None,
+        "main_image": bool(main_image),
+        "product_id": bool(pid),
+        "attributes": bool(attrs),
+        "mrp": mrp is not None,
+        "model_number": bool(model_number),
+        "seller_name": bool(seller_name),
+    }
+    missing_fields = [key for key, present in required_checks.items() if not present]
+    completeness_score = round(sum(required_checks.values()) / len(required_checks) * 100, 1)
+    core_ok = all(required_checks[k] for k in ("name", "brand", "selling_price", "main_image", "product_id"))
+
     return {
         "url": requested_url,
         "canonical_url": clean(data.get("canonical")) or requested_url.split("?")[0],
@@ -334,7 +356,11 @@ async def extract_page(page, requested_url: str) -> dict:
         "style": _first_attr(attrs, "Style", "Product Style"),
         "manufacturer": manufacturer,
         "country_of_origin": country_origin,
-        "features": data.get("features") or [],
+        "features": [
+            feature for feature in (data.get("features") or [])
+            if feature and not NOISE_FEATURE_RE.match(feature.strip())
+            and not re.search(r"advertise on flipkart|my profile|wishlist|orders|gift cards|download app", feature, re.I)
+        ],
         "attributes": attrs,
         "rating_value": rating,
         "rating_count": int(rating_count) if rating_count is not None else None,
@@ -348,6 +374,12 @@ async def extract_page(page, requested_url: str) -> dict:
         "shipping_information": clean(data.get("shippingText")) or clean(offers.get("shippingDetails")),
         "variants": variants,
         "scraped_at": datetime.now(timezone.utc).isoformat(),
-        "scrape_status": "success" if name else "partial",
+        "scrape_status": "success" if core_ok and not missing_fields else ("partial" if name else "failed"),
+        "extraction_quality": {
+            "status": "success" if core_ok and not missing_fields else ("partial" if name else "failed"),
+            "completeness_score": completeness_score,
+            "missing_fields": missing_fields,
+            "extraction_errors": []
+        },
         "raw_json": {"page_meta": meta, "jsonld": data.get("jsonld"), "embedded_state": data.get("embedded")}
     }
