@@ -45,6 +45,8 @@ def normalize_product(item: dict[str, Any], source: str, input_url: str | None =
 
     name = result.get("name") or result.get("title")
     pid = result.get("product_id") or result.get("source_product_id") or result.get("pid")
+    mpn = result.get("mpn") or _nested(attrs, "General", "Model Number") or attrs.get("Model Number") or _nested(attrs, "General", "Model Name")
+    gtin = result.get("gtin") or result.get("gtin13") or result.get("gtin12") or result.get("gtin14")
     url = result.get("canonical_url") or result.get("url") or input_url
     price = result.get("price")
     if price is None:
@@ -67,7 +69,6 @@ def normalize_product(item: dict[str, Any], source: str, input_url: str | None =
     if in_stock is None:
         in_stock = result.get("inStock")
     color = result.get("color") or result.get("colour") or _nested(attrs, "General", "Color") or attrs.get("Color") or attrs.get("Colour")
-    mpn = result.get("mpn") or _nested(attrs, "General", "Model Number") or attrs.get("Model Number") or _nested(attrs, "General", "Model Name")
     weight = result.get("weight") or _nested(attrs, "Dimensions", "Weight") or attrs.get("Weight") or attrs.get("Net Weight")
     warranty = result.get("warranty")
     if isinstance(warranty, dict):
@@ -88,6 +89,9 @@ def normalize_product(item: dict[str, Any], source: str, input_url: str | None =
         "canonical_url": url,
         "product_id": str(pid) if pid is not None else None,
         "sku": result.get("sku") or pid,
+        "mpn": mpn,
+        "model": mpn,
+        "gtin": gtin,
         "name": name,
         "title": name,
         "brand": result.get("brand"),
