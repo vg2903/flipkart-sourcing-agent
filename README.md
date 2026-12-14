@@ -96,6 +96,46 @@ The queue stores each URL and checkpoint in PostgreSQL. On restart, items left i
 
 Progress is available from `GET /jobs/{job_id}?offset=0&limit=100`; use `counts` for totals and paginate item details with `offset`.
 
+
+## Bulk processing with the owned Apify Actor
+
+The dashboard's Apify provider runs the project's own Actor:
+`chilly_gannet_8it/flipkart-sourcing-agent` (API actor ID: `chilly_gannet_8it~flipkart-sourcing-agent`).
+It does not use the previous third-party Actor.
+
+### Required Render environment variables
+
+In the existing Render web service, add:
+
+- `APIFY_API_TOKEN`: a personal Apify API token with permission to run and read datasets for the Actor.
+- `APIFY_FLIPKART_ACTOR_ID` (optional): defaults to `chilly_gannet_8it~flipkart-sourcing-agent`.
+
+Do not put the token in GitHub, dashboard HTML, or a CSV/XLSX file. The dashboard calls the authenticated FastAPI backend; the backend calls Apify.
+
+### Bulk workflow
+
+1. Open `/dashboard` and connect using the service URL and `X-API-Key`.
+2. Upload a CSV/XLSX/TXT file or paste product URLs. CSV/Excel files should contain a column with Flipkart product URLs; the first worksheet is read for XLSX.
+3. Choose **Our Apify Actor**, batch size 100, and conservative concurrency (start at 1).
+4. The persistent job worker starts one Apify Actor run per batch, waits for completion, reads the run's default dataset, normalizes each product, and upserts it into PostgreSQL.
+5. Open the job details to download CSV, XLSX or JSON. Failed URL rows can be included in CSV/JSON exports. Retry requeues failed URLs only; source-blocked URLs are intentionally not retried automatically.
+
+The Actor's own input schema currently accepts at most 30,000 URLs per run, but this dashboard deliberately sends at most 100 per Actor run. A 10,000-URL import therefore creates 100 sequential Actor runs. Processing time and Apify usage depend on page response times, configured delays, and source availability.
+
+### API
+
+- `POST /jobs/flipkart` — create a persistent bulk job. Example: `{"urls":["https://www.flipkart.com/example/p/itm123"],"batch_size":100,"concurrency":1,"provider":"apify"}`.
+- `GET /jobs/{job_id}` — job status and per-URL checkpoints.
+- `POST /jobs/{job_id}/retry` — retry failed (not source-blocked) URLs.
+- `GET /jobs/{job_id}/export?format=csv|xlsx|json` — download completed product records.
+- Add `&include_failed=true` to CSV or JSON exports to include failed URL/error rows.
+
+### Operational notes
+
+- The worker runs inside the existing FastAPI service. On Render Free, the service may sleep; long jobs can pause and resume after the next startup. Use an always-on plan for predictable long-running imports.
+- Start with a small CSV and batch size 100/concurrency 1. Confirm one batch completes and export opens correctly before uploading thousands of URLs.
+- HTTP 401/403 from Apify usually indicates token or Actor permissions. HTTP 402 indicates billing/balance. HTTP 403/429 returned by Flipkart should be treated as a source restriction; do not automatically retry blocked URLs.
+
 ## Deploy to Render
 
 The repository includes a `render.yaml` Blueprint that defines:
