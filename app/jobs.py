@@ -77,16 +77,10 @@ async def process_job(job_id, concurrency=2):
                             {"s":final,"ok":ok,"bad":bad+blocked,"n":ok+bad+blocked,"t":now(),"id":job_id})
             return
 
-        results=[]
-        for item in rows:
-            try:
-                data=await adapter.scrape_product(item["url"], category_url)
-                results.append({"url":item["url"],"data":normalize_product(data,source,item["url"]),"error":None,"blocked":False})
-            except Exception as exc:
-                message=str(exc)
-                results.append({"url":item["url"],"data":None,"error":message[:1000],"blocked":("HTTP 403" in message or "HTTP 429" in message)})
-                if "HTTP 403" in message or "HTTP 429" in message:
-                    break
+        results=await adapter.scrape_products_batch([r["url"] for r in rows], category_url=category_url, concurrency=concurrency)
+        for result in results:
+            if result.get("data"):
+                result["data"]=normalize_product(result["data"],source,result["url"])
         by_url={r["url"]:r for r in results}
         source_blocked=any(r["blocked"] for r in results)
         for row in rows:
