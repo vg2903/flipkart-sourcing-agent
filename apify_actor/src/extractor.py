@@ -129,20 +129,26 @@ async def extract_page(page, requested_url: str) -> dict:
         const dd = dt.nextElementSibling;
         if (dd && dd.tagName === 'DD') put(txt(dt), txt(dd));
       });
-      // Read key/value rows only from specification-like sections, avoiding unrelated page rows.
-      document.querySelectorAll('section,[role="tabpanel"],div').forEach(section => {
-        const heading = txt(section.querySelector('h1,h2,h3,h4,[role="heading"]'));
-        if (!/specification|product details|general|dimensions|additional information/i.test(heading)) return;
-        section.querySelectorAll('tr,[class*="row"],[class*="Row"]').forEach(row => {
-          const cells = [...row.querySelectorAll('th,td,div,span')].filter(el => el.children.length === 0).map(txt).filter(Boolean);
-          if (cells.length >= 2) put(cells[0], cells.slice(1).join(' | '));
-        });
+      // Flipkart specification layouts vary by category and release. Inspect compact
+      // row-like containers, retaining only plausible label/value pairs.
+      const knownLabels = /^(sales package|brand|model number|model name|model|rivet gun style|grip material|swivel head|head material|rivets included|number of rivets included|suitable for|number of nose pieces|operation type|cordless|compatible rivet size|color|colour|net quantity|case included|spring loaded handle|other features|length|weight|operating power|manufacturer|name and address of the manufacturer|name and address of the importer|name and address of the packer|country of origin|generic name|material|dimensions|product dimensions|warranty|warranty summary|mrp|maximum retail price)$/i;
+      const rowSelectors = [
+        '[class*="row"]','[class*="Row"]','[class*="spec"]','[class*="Spec"]',
+        '[data-testid*="spec"]','[role="row"]'
+      ].join(',');
+      document.querySelectorAll(rowSelectors).forEach(row => {
+        const leaves = [...row.querySelectorAll('div,span,td,th,p')]
+          .filter(el => el.children.length === 0).map(txt).filter(Boolean);
+        if (leaves.length >= 2 && leaves.length <= 5 && knownLabels.test(leaves[0])) {
+          put(leaves[0], leaves.slice(1).join(' | '));
+        }
       });
-      document.querySelectorAll('[data-testid*="spec"],[class*="specification"],[class*="Specification"]').forEach(row => {
-        const parts = [...row.querySelectorAll('div,span,p')].filter(el => el.children.length === 0).map(txt).filter(Boolean);
-        if (parts.length >= 2) put(parts[0], parts.slice(1).join(' | '));
+      // Fallback for Flipkart's two-column attribute rows even when CSS class names change.
+      document.querySelectorAll('div').forEach(row => {
+        if (row.children.length < 2 || row.children.length > 4) return;
+        const direct = [...row.children].map(txt).filter(Boolean);
+        if (direct.length >= 2 && knownLabels.test(direct[0])) put(direct[0], direct.slice(1).join(' | '));
       });
-
       const imageCandidates = [];
       const addImage = value => {
         if (!value || !/^https?:/i.test(value) || !/rukmini|flixcart/i.test(value)) return;
@@ -326,6 +332,7 @@ async def extract_page(page, requested_url: str) -> dict:
     material = _first_attr(attrs, "Material", "Body Material", "Grip Material")
     size = _first_attr(attrs, "Size", "Dimensions", "Product Dimensions")
     model_number = _first_attr(attrs, "Model Number", "Model Name", "Model")
+    mpn = clean(product.get("mpn")) or model_number
     manufacturer = _first_attr(attrs, "Manufacturer", "Name and address of the Manufacturer")
     country_origin = _first_attr(attrs, "Country of Origin", "Country/Region of Origin")
     warranty = _first_attr(attrs, "Warranty Summary", "Warranty", "Warranty Service Type")
@@ -353,7 +360,7 @@ async def extract_page(page, requested_url: str) -> dict:
         "canonical_url": clean(data.get("canonical")) or requested_url.split("?")[0],
         "product_id": pid,
         "sku": clean(product.get("sku") or pid),
-        "mpn": clean(product.get("mpn") or model_number),
+        "mpn": mpn,
         "gtin": clean(product.get("gtin13") or product.get("gtin12") or product.get("gtin14") or product.get("gtin")),
         "name": name,
         "brand": clean(brand) or _first_attr(attrs, "Brand"),
@@ -362,6 +369,7 @@ async def extract_page(page, requested_url: str) -> dict:
         "breadcrumb_urls": [x["url"] for x in data.get("breadcrumbs", [])],
         "price": price,
         "regular_price": mrp,
+        "regular_price_source": mrp_source,
         "discount_percent": discount,
         "currency": clean(offers.get("priceCurrency")) or "INR",
         "in_stock": in_stock,
@@ -392,6 +400,22 @@ async def extract_page(page, requested_url: str) -> dict:
         "seller_tenure": clean(seller_tenure_match.group(1)) if seller_tenure_match else None,
         "warranty": warranty or clean(data.get("warrantyText")),
         "shipping_information": clean(data.get("shippingText")) or clean(offers.get("shippingDetails")),
+        "shipping": {
+            "shipping_cost": number(((offers.get("shippingDetails") or {}).get("shippingRate") or {}).get("value"))
+                if isinstance(offers.get("shippingDetails"), dict) else None,
+            "currency": clean((((offers.get("shippingDetails") or {}).get("shippingRate") or {}).get("currency")))
+                if isinstance(offers.get("shippingDetails"), dict) else None,
+            "destination": clean((((offers.get("shippingDetails") or {}).get("shippingDestination") or {}).get("addressCountry")))
+                if isinstance(offers.get("shippingDetails"), dict) else None
+        },
+        "return_policy": {
+            "return_days": number(((offers.get("hasMerchantReturnPolicy") or {}).get("merchantReturnDays")))
+                if isinstance(offers.get("hasMerchantReturnPolicy"), dict) else None,
+            "return_policy_category": clean(((offers.get("hasMerchantReturnPolicy") or {}).get("returnPolicyCategory")))
+                if isinstance(offers.get("hasMerchantReturnPolicy"), dict) else None,
+            "return_fees": clean(((offers.get("hasMerchantReturnPolicy") or {}).get("returnFees")))
+                if isinstance(offers.get("hasMerchantReturnPolicy"), dict) else None
+        },
         "variants": variants,
         "scraped_at": datetime.now(timezone.utc).isoformat(),
         "scrape_status": "success" if core_ok and not missing_fields else ("partial" if name else "failed"),
