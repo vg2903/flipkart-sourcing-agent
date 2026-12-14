@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 import httpx
+from app.normalization import normalize_product
 
 ACTOR_ID = "piotrv1001/flipkart-product-details-scraper"
 RUN_URL = "https://api.apify.com/v2/acts/piotrv1001~flipkart-product-details-scraper/run-sync-get-dataset-items"
@@ -50,7 +51,7 @@ def normalize_actor_item(item: dict[str, Any]) -> dict[str, Any]:
         "scrape_status": item.get("scrape_status") or "success",
         "raw_json": item,
     })
-    return result
+    return normalize_product(result, "flipkart")
 
 async def fetch_product_details(product_urls: list[str], include_seller_offers: bool = False, pincodes: list[str] | None = None) -> list[dict[str, Any]]:
     token = os.getenv("APIFY_API_TOKEN")
