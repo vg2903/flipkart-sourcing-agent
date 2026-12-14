@@ -18,6 +18,51 @@ class ProductNormalizationTests(unittest.TestCase):
         self.assertEqual(result["gtin"],"1234567890123")
         self.assertEqual(result["raw_json"]["custom_actor_field"],"keep-me")
 
+    def test_maps_full_flipkart_actor_commerce_fields(self):
+        actor = {
+            "url": "https://www.flipkart.com/sample/p/itm123?pid=ABC123",
+            "pid": "ABC123", "listingId": "LSTABC123", "title": "Impact Drill",
+            "brand": "Hillgrove", "price": 3488, "mrp": 10330, "discountPercent": 66,
+            "specialPrice": True, "availability": "IN_STOCK", "inStock": True,
+            "priceWithOffers": 3299, "offerCount": 2, "rating": 4.2,
+            "ratingCount": 540, "reviewCount": 125, "sellerName": "Walkers",
+            "sellerId": "SELLER1", "sellerRating": 4.1, "sellerYears": "6 years",
+            "sellerProductsSold": "5K+", "sellerQualityScore": "90%",
+            "sellerSpeedScore": "95%", "isFlipkartAssured": True,
+            "isFlipkartFulfilled": False, "codAvailable": True, "noCostEmi": False,
+            "deliveryBy": "22 Dec", "deliveryDays": 3, "imageCount": 4,
+            "videoCount": 1, "questionCount": 12, "answerCount": 10,
+            "ratingHistogram": {"5": 300}, "parameterRatings": {"Quality": 4.1},
+            "policies": ["7-Day Return"], "offers": [{"type": "bank", "value": 100}],
+            "manufacturerInfo": {"Country of Origin": "India"},
+            "variantAttributes": {"color": "Black"}, "returnPolicy": "7_day_return",
+            "preBook": False, "images": ["https://images.example/1.jpg"],
+            "specifications": {"General": {"Model Number": "HYC22"}},
+            "reviews": [{"rating": 5, "text": "Good"}],
+            "actorFutureField": {"keep": True}
+        }
+        result = normalize_product(actor, "flipkart")
+        expected = {
+            "listing_id": "LSTABC123", "rating_count": 540, "discount_percent": 66,
+            "special_price": True, "availability": "IN_STOCK", "price_with_offers": 3299,
+            "offer_count": 2, "seller_id": "SELLER1", "seller_products_sold": "5K+",
+            "seller_quality_score": "90%", "seller_speed_score": "95%",
+            "is_flipkart_assured": True, "is_flipkart_fulfilled": False,
+            "cod_available": True, "no_cost_emi": False, "delivery_by": "22 Dec",
+            "delivery_days": 3, "image_count": 4, "video_count": 1,
+            "question_count": 12, "answer_count": 10, "rating_histogram": {"5": 300},
+            "parameter_ratings": {"Quality": 4.1}, "policies": ["7-Day Return"],
+            "offers": [{"type": "bank", "value": 100}],
+            "manufacturer_info": {"Country of Origin": "India"},
+            "variant_attributes": {"color": "Black"}, "return_policy": "7_day_return",
+            "pre_book": False
+        }
+        for field, value in expected.items():
+            self.assertEqual(result[field], value, field)
+        self.assertEqual(result["mpn"], "HYC22")
+        self.assertEqual(result["raw_json"]["reviews"], actor["reviews"])
+        self.assertEqual(result["raw_json"]["actorFutureField"], {"keep": True})
+
     def test_missing_values_are_not_fabricated(self):
         result=normalize_product({"url":"https://www.flipkart.com/p/itm123"},"flipkart")
         self.assertIsNone(result["seller_tenure"])
