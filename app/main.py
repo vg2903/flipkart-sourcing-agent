@@ -8,7 +8,7 @@ from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
 from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
 from app.jobs import create_bulk_job, get_bulk_job, worker_loop
-from app.marketplaces.registry import get_adapter, supported_marketplaces
+from app.marketplaces.registry import get_adapter, supported_marketplaces, validate_marketplace_url
 
 _worker_task = None
 
@@ -202,6 +202,7 @@ def marketplaces(_auth=Depends(require_api_key)):
 async def scrape_listing(source: str, req: ListingRequest, _auth=Depends(require_api_key)):
     try:
         adapter = get_adapter(source)
+        validate_marketplace_url(source, str(req.url))
         items = await adapter.scrape_listing(str(req.url), req.max_pages)
         return {"source": source, "discovered": len(items), "items": items}
     except ValueError as exc:
@@ -216,9 +217,11 @@ def submit_native_bulk_job(source: str, req: BulkJobRequest, _auth=Depends(requi
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     urls = list(dict.fromkeys(str(u) for u in req.urls))
-    if source == "flipkart":
-        for url in urls:
-            validate_flipkart_url(url)
+    for url in urls:
+        try:
+            validate_marketplace_url(source, url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
     job_id = create_bulk_job(urls, req.batch_size, req.concurrency,
                              str(req.category_url) if req.category_url else None, source=source)
     return {"provider": "native", "source": source, "job_id": job_id, "status": "queued",
