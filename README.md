@@ -40,7 +40,9 @@ Open http://127.0.0.1:8000/docs.
 | POST | `/scrape/category` | Discover and scrape products from a category |
 | POST | `/scrape/product` | Scrape one product URL |
 | POST | `/scrape/products/bulk` | Small synchronous test batches |
-| POST | `/jobs/flipkart` | Queue up to 30,000 URLs for native Playwright extraction |
+| GET | `/marketplaces` | List registered marketplace adapters |
+| POST | `/scrape/listing/{source}` | Discover products from category, search, brand or filtered listing URLs |
+| POST | `/jobs/{source}` | Queue up to 30,000 product URLs for the selected adapter |
 | GET | `/jobs/{job_id}?offset=0&limit=100` | Job progress and paginated item results |
 | GET | `/products` | List stored products |
 
@@ -55,12 +57,12 @@ Bulk request example:
 }
 ```
 
-The current bulk endpoint runs sequentially within the HTTP request. It is suitable for initial testing with small batches; a persistent background job queue and job-status endpoints are a planned next step for larger batches.
+The synchronous bulk endpoint is intended only for small tests. Use the persistent job endpoint for larger imports.
 
 
 ### Native bulk jobs (large imports)
 
-Submit a job to the native Playwright worker (no Apify Actor is used):
+Submit a job to the selected marketplace adapter (the first registered adapter is Flipkart):
 
 ```json
 {
@@ -69,6 +71,8 @@ Submit a job to the native Playwright worker (no Apify Actor is used):
   "concurrency": 2
 }
 ```
+
+Use POST /jobs/flipkart for Flipkart. The generic route is POST /jobs/{source}; only sources returned by GET /marketplaces are enabled. Listing discovery is available at POST /scrape/listing/flipkart with a URL and max_pages. Category, search, brand and filtered result pages are accepted when product links are exposed.
 
 The existing FastAPI service starts the queue worker as an in-process background task on startup; no second Render service is required. The queue and per-URL checkpoints are stored in PostgreSQL. The current Render web service is on the Free plan, which may spin down after inactivity; a long import can pause when the instance sleeps and resume after it starts again. For predictable continuous processing, upgrade the existing web service to an always-on plan rather than creating a second worker. Keep a single service instance until a database-level atomic claim/lease mechanism is enabled.
 
@@ -102,6 +106,10 @@ Free Render web services spin down after 15 minutes without inbound traffic and 
 
 Copy `.env.example` to `.env` for local configuration. The default local database is `sqlite:///./flipkart_scraper.db`. Render supplies PostgreSQL through `DATABASE_URL`.
 
+## Marketplace architecture
+
+The code defines a shared adapter contract in app/marketplaces/base.py, a registry in app/marketplaces/registry.py, and a canonical JSON normalizer in app/normalization.py. Flipkart is the first functional adapter. Other marketplaces are intentionally not advertised as supported until their extraction and validation adapters are implemented. Product records retain original source JSON and map common identity, pricing, images, descriptions, attributes, ratings, seller, breadcrumb and variant fields into a common contract. Source product IDs are namespaced to avoid collisions between marketplaces.
+
 ## Data fields
 
 The current normalized record includes source, URL, title, brand, rating, review count, selling price, MRP, currency, model, MPN/SKU, description, image URLs, specifications, category URL, scrape timestamp, status, and raw extracted page data.
@@ -114,7 +122,7 @@ Some fields may be missing because Flipkart does not consistently expose them in
 - Bulk requests are synchronous and should be replaced with a durable background job queue before large crawls.
 - Add authentication and rate limits before exposing write endpoints publicly.
 - Add automated tests, monitoring, retries with backoff, and job history.
-- Add marketplace-specific adapters that map into a shared product schema.
+- Implement and test adapters for Moglix, IndustryBuying and Amazon; they are not enabled yet.
 - Add category mapping against the existing Product Discovery taxonomy.
 
 Respect Flipkart's terms, robots guidance, applicable law, and reasonable request rates.
