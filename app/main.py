@@ -1,7 +1,7 @@
 from typing import List
 import asyncio, contextlib
 import os, secrets
-from fastapi import FastAPI, HTTPException, Header, Depends
+from fastapi import FastAPI, HTTPException, Header, Depends, Query
 from pydantic import BaseModel, HttpUrl, Field
 from app.db import init_db, engine
 from app.scraper import scrape_category, scrape_product
@@ -187,6 +187,31 @@ async def bulk_products(req: BulkProductsRequest, _auth=Depends(require_api_key)
 @app.get("/providers/apify/status")
 def apify_status(_auth=Depends(require_api_key)):
     return {"provider": "apify", "actor": "piotrv1001/flipkart-product-details-scraper", "configured": is_configured()}
+
+@app.get("/providers/apify/test")
+async def apify_readonly_test(
+    urls: List[HttpUrl] = Query(..., min_length=1, max_length=5),
+    _auth=Depends(require_api_key)
+):
+    """Authenticated, read-only smoke test. Calls the configured Actor but does not save products."""
+    normalized_urls = list(dict.fromkeys(str(url) for url in urls))
+    for url in normalized_urls:
+        validate_flipkart_url(url)
+    try:
+        products = await fetch_product_details(normalized_urls, include_seller_offers=False)
+        return {
+            "provider": "apify",
+            "mode": "read_only_test",
+            "submitted": len(normalized_urls),
+            "returned": len(products),
+            "results": products
+        }
+    except ApifyConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ApifyActorError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Apify test failed: {str(exc)}")
 
 @app.post("/providers/apify/flipkart/product-details")
 async def apify_flipkart_product_details(req: ApifyProductDetailsRequest, _auth=Depends(require_api_key)):
