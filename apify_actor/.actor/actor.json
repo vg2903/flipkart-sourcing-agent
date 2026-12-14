@@ -1,0 +1,9 @@
+{
+  "actorSpecification": 1,
+  "name": "flipkart-product-sourcing",
+  "title": "Flipkart Product Sourcing",
+  "description": "Our own Flipkart product detail extraction Actor with structured JSON output and conservative access handling.",
+  "version": "0.1",
+  "buildTag": "latest",
+  "dockerfile": "../Dockerfile"
+}
