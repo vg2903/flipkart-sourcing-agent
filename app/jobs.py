@@ -80,13 +80,17 @@ async def process_job(job_id, concurrency=2):
         batch_urls=[r["url"] for r in rows]
         if provider == "apify":
             from app.apify_provider import fetch_product_details
-            actor_items=await fetch_product_details(batch_urls, include_seller_offers=False)
-            by_actor_url={str(x.get("url") or "").split("?")[0]:x for x in actor_items}
-            results=[]
-            for requested_url in batch_urls:
-                item=by_actor_url.get(requested_url.split("?")[0])
-                results.append({"url":requested_url,"data":normalize_product(item,source,requested_url) if item else None,
-                                "error":None if item else "Apify Actor returned no matching product for this URL","blocked":False})
+            try:
+                actor_items=await fetch_product_details(batch_urls, include_seller_offers=False)
+                by_actor_url={str(x.get("url") or "").split("?")[0]:x for x in actor_items}
+                results=[]
+                for requested_url in batch_urls:
+                    item=by_actor_url.get(requested_url.split("?")[0])
+                    results.append({"url":requested_url,"data":normalize_product(item,source,requested_url) if item else None,
+                                    "error":None if item else "Apify Actor returned no matching product for this URL","blocked":False})
+            except Exception as exc:
+                # Record provider failures against every URL; keep the worker alive and the job inspectable.
+                results=[{"url":u,"data":None,"error":("Apify provider error: "+str(exc))[:1000],"blocked":False} for u in batch_urls]
         else:
             results=await adapter.scrape_products_batch(batch_urls, category_url=category_url, concurrency=concurrency)
             for result in results:
