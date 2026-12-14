@@ -167,7 +167,7 @@ async def extract_page(page, requested_url: str) -> dict:
         .filter(x => x && x.length > 12 && x.length < 700 && !excluded.test(x));
       const bodyText = (document.body?.innerText || '').slice(0, 60000);
       const textPrice = (label) => {
-        const re = new RegExp(label + "\\\\s*[:\\\\-]?\\\\s*(?:₹|Rs\\\\.?\\\\s*)?([\\\\d,]+(?:\\\\.\\\\d{1,2})?)", 'i');
+        const re = new RegExp(label + "\\s*[:\\-]?\\s*(?:₹|Rs\\.?\\s*)?([\\d,]+(?:\\.\\d{1,2})?)", 'i');
         const match = bodyText.match(re);
         return match ? Number(match[1].replace(/,/g, '')) : null;
       };
@@ -226,14 +226,16 @@ async def extract_page(page, requested_url: str) -> dict:
     if isinstance(product_images, str):
         product_images = [product_images]
     product_images = [x.get("url") or x.get("contentUrl") if isinstance(x, dict) else x for x in product_images]
-    # JSON-LD Product images are the strongest association with this SKU. Use gallery
-    # candidates only when structured product images are unavailable, to avoid recommendations.
+    # Product JSON-LD images are explicitly tied to this product and must be retained.
+    # DOM gallery images are fallback candidates; og:image is a final single-image fallback.
     gallery_images = product_images or data.get("images", [])
+    if not gallery_images and meta.get("og:image"):
+        gallery_images = [meta.get("og:image")]
     all_images = list(dict.fromkeys(
         x for x in gallery_images
         if isinstance(x, str) and x.startswith(("http://", "https://"))
-        and re.search(r"/image/\\d+/\\d+/", x)
-        and not re.search(r"\\.svg(?:\\?|$)|static-assets-web|batman-returns|promos/", x, re.I)
+        and re.search(r"/image/\d+/\d+/", x)
+        and not re.search(r"\.svg(?:\?|$)|static-assets-web|batman-returns|promos/", x, re.I)
     ))
     main_image = _best_image(all_images)
 
@@ -242,13 +244,31 @@ async def extract_page(page, requested_url: str) -> dict:
         match = PRICE_RE.search(body)
         price = number(match.group(1)) if match else None
 
+    # Prefer explicit structured MRP fields, then visible labelled/struck-through price.
     mrp = number(product.get("mrp") or product.get("regularPrice") or product.get("listPrice"))
+    mrp_source = "structured_product_field" if mrp is not None else None
     if mrp is None:
         mrp = number(data.get("mrpText"))
+        if mrp is not None:
+            mrp_source = "labelled_page_price"
     if mrp is None:
         mrp = _first_attr(attrs, "MRP", "Maximum Retail Price", "List Price")
+        if mrp is not None:
+            mrp = number(mrp)
+            mrp_source = "specification_attribute"
+    # Description fallback is explicitly marked: it may represent a cached or stale claim,
+    # so downstream systems can distinguish it from a live visible MRP.
+    if mrp is None:
+        desc = clean(product.get("description")) or clean(meta.get("og:description")) or ""
+        desc_match = re.search(r"for\s+(?:₹|Rs\.?\s*)([\d,]+(?:\.\d{1,2})?)\s+online", desc, re.I)
+        if desc_match:
+            candidate = number(desc_match.group(1))
+            if candidate is not None and (price is None or candidate >= price):
+                mrp = candidate
+                mrp_source = "description_claim_unverified"
     if mrp is not None and price is not None and mrp < price:
         mrp = None
+        mrp_source = None
 
     rating = number(aggregate.get("ratingValue") or product.get("ratingValue"))
     rating_count = number(aggregate.get("ratingCount"))
