@@ -67,6 +67,7 @@ class BulkJobRequest(BaseModel):
     batch_size: int = Field(default=20, ge=5, le=50)
     concurrency: int = Field(default=2, ge=1, le=3)
     category_url: HttpUrl | None = None
+    provider: str = Field(default="native", pattern=r"^(native|apify)$")
 
 class ApifyDatasetImportRequest(BaseModel):
     dataset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
