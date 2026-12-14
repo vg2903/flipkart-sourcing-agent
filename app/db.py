@@ -101,7 +101,18 @@ def init_db(target_engine: Engine | None = None):
             "seller_tenure": "TEXT", "warranty": "TEXT", "sku": "TEXT",
             "gtin": "TEXT", "breadcrumbs": "TEXT", "breadcrumb_urls": "TEXT",
             "seller_url": "TEXT", "variants": "TEXT", "size": "TEXT",
-            "material": "TEXT", "style": "TEXT"
+            "material": "TEXT", "style": "TEXT",
+            "listing_id": "TEXT", "rating_count": "INTEGER", "discount_percent": "DOUBLE PRECISION",
+            "special_price": "BOOLEAN", "availability": "TEXT", "price_with_offers": "DOUBLE PRECISION",
+            "offer_count": "INTEGER", "seller_id": "TEXT", "seller_products_sold": "TEXT",
+            "seller_quality_score": "TEXT", "seller_speed_score": "TEXT",
+            "is_flipkart_assured": "BOOLEAN", "is_flipkart_fulfilled": "BOOLEAN",
+            "cod_available": "BOOLEAN", "no_cost_emi": "BOOLEAN", "delivery_by": "TEXT",
+            "delivery_days": "INTEGER", "image_count": "INTEGER", "video_count": "INTEGER",
+            "question_count": "INTEGER", "answer_count": "INTEGER", "rating_histogram": "TEXT",
+            "parameter_ratings": "TEXT", "policies": "TEXT", "offers": "TEXT",
+            "manufacturer_info": "TEXT", "variant_attributes": "TEXT",
+            "return_policy": "TEXT", "pre_book": "BOOLEAN"
         }
         existing_columns = {column["name"] for column in inspect(con).get_columns("products")}
         for column_name, column_type in product_columns.items():
