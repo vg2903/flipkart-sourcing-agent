@@ -31,6 +31,22 @@ uvicorn app.main:app --reload
 
 Open http://127.0.0.1:8000/docs.
 
+## Browser dashboard
+
+Open `/dashboard` on the deployed service. Enter the service base URL and the existing `X-API-Key` to view product totals, image/rating coverage, category distribution, recent bulk jobs and a searchable product inventory.
+
+Dashboard capabilities:
+- Paste URLs or upload a TXT/CSV file containing up to 30,000 Flipkart product URLs per job.
+- Deduplicate URLs before queueing.
+- Configure conservative batch size and concurrency.
+- Discover product URLs from supported Flipkart category, search, brand or filtered listing pages.
+- Review job progress and per-URL checkpoints.
+- Search and paginate the normalized product inventory.
+
+The dashboard is served by the same FastAPI application and uses the existing PostgreSQL database. The API key is entered in the browser and retained only in session storage. Do not expose it in screenshots or commit it to source control.
+
+**Scaling note:** 30,000 is the API's maximum accepted URL count per job, not a guarantee that Flipkart will serve all pages. Respect source access controls. The worker stops a job when it receives HTTP 403/429; plan imports in manageable batches and inspect job checkpoints before resuming.
+
 ## API endpoints
 
 | Method | Endpoint | Purpose |

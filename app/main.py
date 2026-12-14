@@ -2,6 +2,7 @@ from typing import List
 import asyncio, contextlib
 import os, secrets
 from fastapi import FastAPI, HTTPException, Header, Depends, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, HttpUrl, Field
 from app.db import init_db, engine
 from app.scraper import scrape_category, scrape_product
@@ -331,5 +332,43 @@ def bulk_job_status(job_id: str, offset: int = 0, limit: int = 100, _auth=Depend
     return job
 
 @app.get("/products")
-def products(limit: int = 100, _auth=Depends(require_api_key)):
-    return list_products(max(1, min(limit, 1000)))
+def products(limit: int = 100, offset: int = 0, q: str | None = None,
+             category: str | None = None, status: str | None = None,
+             _auth=Depends(require_api_key)):
+    from sqlalchemy import text
+    clauses = []
+    params = {"limit": max(1, min(limit, 500)), "offset": max(0, offset)}
+    if q:
+        clauses.append("(LOWER(title) LIKE LOWER(:q) OR LOWER(brand) LIKE LOWER(:q) OR LOWER(url) LIKE LOWER(:q) OR LOWER(source_product_id) LIKE LOWER(:q))")
+        params["q"] = f"%{q[:200]}%"
+    if category:
+        clauses.append("category = :category")
+        params["category"] = category[:200]
+    if status:
+        clauses.append("scrape_status = :status")
+        params["status"] = status[:40]
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with engine.connect() as con:
+        total = con.execute(text("SELECT COUNT(*) FROM products" + where), params).scalar_one()
+        rows = con.execute(text("SELECT id,source,source_product_id,url,title,brand,rating,review_count,selling_price,mrp,currency,category,main_image,scrape_status,scraped_at,in_stock FROM products" + where + " ORDER BY id DESC LIMIT :limit OFFSET :offset"), params).mappings().all()
+        return {"total": total, "limit": params["limit"], "offset": params["offset"], "items": [dict(r) for r in rows]}
+
+@app.get("/dashboard/summary")
+def dashboard_summary(_auth=Depends(require_api_key)):
+    from sqlalchemy import text
+    with engine.connect() as con:
+        total = con.execute(text("SELECT COUNT(*) FROM products")).scalar_one()
+        by_source = con.execute(text("SELECT source, COUNT(*) AS count FROM products GROUP BY source ORDER BY count DESC")).mappings().all()
+        by_category = con.execute(text("SELECT COALESCE(category,'Uncategorised') AS category, COUNT(*) AS count FROM products GROUP BY category ORDER BY count DESC LIMIT 30")).mappings().all()
+        quality = con.execute(text("SELECT COUNT(*) FILTER (WHERE title IS NOT NULL AND title <> '') AS with_title, COUNT(*) FILTER (WHERE brand IS NOT NULL AND brand <> '') AS with_brand, COUNT(*) FILTER (WHERE main_image IS NOT NULL AND main_image <> '') AS with_image, COUNT(*) FILTER (WHERE rating IS NOT NULL) AS with_rating, COUNT(*) FILTER (WHERE specifications IS NOT NULL AND specifications NOT IN ('{}','')) AS with_specs FROM products")).mappings().one()
+        jobs = con.execute(text("SELECT status, COUNT(*) AS count FROM bulk_jobs GROUP BY status ORDER BY count DESC")).mappings().all()
+        recent = con.execute(text("SELECT id,status,total_urls,processed_urls,successful,failed,created_at FROM bulk_jobs ORDER BY created_at DESC LIMIT 10")).mappings().all()
+    return {"total_products": total, "by_source": [dict(x) for x in by_source], "by_category": [dict(x) for x in by_category], "quality": dict(quality), "job_counts": [dict(x) for x in jobs], "recent_jobs": [dict(x) for x in recent]}
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard():
+    from pathlib import Path
+    page = Path(__file__).parent / "dashboard.html"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="Dashboard assets are not installed")
+    return HTMLResponse(page.read_text(encoding="utf-8"))
