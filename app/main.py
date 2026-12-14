@@ -102,7 +102,14 @@ def database_health():
             inspector = inspect(con)
             product_columns = {c["name"] for c in inspector.get_columns("products")}
             job_columns = {c["name"] for c in inspector.get_columns("bulk_jobs")}
-            required_products = {"source", "source_product_id", "url", "title", "brand", "rating", "review_count", "selling_price", "mrp", "currency", "model", "mpn", "description", "image_urls", "specifications", "category_url", "scraped_at", "scrape_status", "raw_json", "in_stock", "category", "main_image", "description_html", "color", "weight", "features", "attributes", "seller_name", "canonical_url", "seller_rating_value", "seller_tenure", "warranty", "sku", "gtin", "breadcrumbs", "breadcrumb_urls", "seller_url", "variants", "size", "material", "style"}
+            required_products = {"source", "source_product_id", "url", "title", "brand", "rating", "review_count", "selling_price", "mrp", "currency", "model", "mpn", "description", "image_urls", "specifications", "category_url", "scraped_at", "scrape_status", "raw_json", "in_stock", "category", "main_image", "description_html", "color", "weight", "features", "attributes", "seller_name", "canonical_url", "seller_rating_value", "seller_tenure", "warranty", "sku", "gtin", "breadcrumbs", "breadcrumb_urls", "seller_url", "variants", "size", "material", "style",
+                "listing_id", "rating_count", "discount_percent", "special_price", "availability",
+                "price_with_offers", "offer_count", "seller_id", "seller_products_sold",
+                "seller_quality_score", "seller_speed_score", "is_flipkart_assured",
+                "is_flipkart_fulfilled", "cod_available", "no_cost_emi", "delivery_by",
+                "delivery_days", "image_count", "video_count", "question_count", "answer_count",
+                "rating_histogram", "parameter_ratings", "policies", "offers",
+                "manufacturer_info", "variant_attributes", "return_policy", "pre_book"}
             required_jobs = {"id", "status", "total_urls", "processed_urls", "successful", "failed", "skipped", "batch_size", "concurrency", "category_url", "source", "error", "created_at", "started_at", "finished_at"}
             missing = sorted((required_products - product_columns) | (required_jobs - job_columns))
             return {"status": "ok" if not missing else "schema_incomplete", "dialect": engine.dialect.name,
