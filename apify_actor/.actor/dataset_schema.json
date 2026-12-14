@@ -1,0 +1,128 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "title": "Flipkart Product Records",
+    "description": "One record per submitted product URL. Null values indicate unavailable source data.",
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "Product URL"
+      },
+      "product_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Product ID"
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Product name"
+      },
+      "brand": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Brand"
+      },
+      "price": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "title": "Selling price"
+      },
+      "regular_price": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "title": "MRP"
+      },
+      "currency": {
+        "type": "string",
+        "title": "Currency"
+      },
+      "in_stock": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "title": "In stock"
+      },
+      "main_image": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Main image"
+      },
+      "images": {
+        "type": "array",
+        "title": "Product images",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Description"
+      },
+      "attributes": {
+        "type": "object",
+        "title": "Specifications"
+      },
+      "rating_value": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "title": "Rating"
+      },
+      "rating_count": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "title": "Rating count"
+      },
+      "review_count": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "title": "Review count"
+      },
+      "seller_name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Seller"
+      },
+      "warranty": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Warranty"
+      },
+      "scraped_at": {
+        "type": "string",
+        "title": "Scraped at"
+      },
+      "scrape_status": {
+        "type": "string",
+        "title": "Extraction status"
+      }
+    }
+  }
+}
