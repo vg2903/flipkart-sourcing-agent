@@ -163,12 +163,12 @@ async def run_owned_actor(
             status = run_data.get("status", status)
             dataset_id = run_data.get("defaultDatasetId") or dataset_id
 
-        if status != "SUCCEEDED":
-            message = run_data.get("statusMessage") or run_data.get("status") or "Unknown Actor failure"
-            raise ApifyActorError(f"Our Flipkart Actor run {run_id} ended with {status}: {message}")
         if not dataset_id:
-            raise ApifyActorError(f"Successful Apify run {run_id} did not expose a default dataset.")
+            message = run_data.get("statusMessage") or run_data.get("status") or "Unknown Actor failure"
+            raise ApifyActorError(f"Our Flipkart Actor run {run_id} ended with {status} and no default dataset: {message}")
 
+        # A run may end as FAILED after writing useful per-URL error/partial records.
+        # Read its dataset before deciding whether the batch is wholly unusable.
         items: list[dict[str, Any]] = []
         offset = 0
         page_size = 1000
@@ -187,6 +187,9 @@ async def run_owned_actor(
             if len(payload) < page_size:
                 break
             offset += len(payload)
+        if status != "SUCCEEDED" and not items:
+            message = run_data.get("statusMessage") or run_data.get("status") or "Unknown Actor failure"
+            raise ApifyActorError(f"Our Flipkart Actor run {run_id} ended with {status}: {message}")
         return items
 
 
