@@ -1,0 +1,85 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "title": "Flipkart Product",
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "format": "uri"
+      },
+      "product_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "brand": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "price": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "regular_price": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "currency": {
+        "type": "string"
+      },
+      "in_stock": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "main_image": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "images": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "rating_value": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "review_count": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "attributes": {
+        "type": "object"
+      },
+      "scraped_at": {
+        "type": "string"
+      },
+      "scrape_status": {
+        "type": "string"
+      }
+    }
+  }
+}
