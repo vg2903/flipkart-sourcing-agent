@@ -9,6 +9,7 @@ from app.repository import save_product, list_products
 from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
 from app.jobs import create_bulk_job, get_bulk_job, worker_loop
 from app.marketplaces.registry import get_adapter, supported_marketplaces, validate_marketplace_url
+from app.quality import product_completeness
 
 _worker_task = None
 
@@ -156,11 +157,8 @@ async def bulk_products(req: BulkProductsRequest, _auth=Depends(require_api_key)
             results.append({
                 "url": url, "status": "success", "product_id": product_id,
                 "title": data.get("title"),
-                "missing_fields": [
-                    field for field in ("title", "brand", "selling_price", "mrp", "rating",
-                                        "review_count", "model", "mpn", "description")
-                    if data.get(field) in (None, "", [])
-                ]
+                "missing_fields": product_completeness(data)["missing_fields"],
+                "completeness": product_completeness(data)
             })
         except Exception as exc:
             error = str(exc)
@@ -234,7 +232,7 @@ async def apify_flipkart_product_details(req: ApifyProductDetailsRequest, _auth=
                 continue
             try:
                 product_id = save_product(item)
-                saved.append({'product_id': product_id, 'title': item.get('title'), 'price': item.get('selling_price'), 'mrp': item.get('mrp')})
+                saved.append({'product_id': product_id, 'title': item.get('title'), 'price': item.get('selling_price'), 'mrp': item.get('mrp'), 'completeness': product_completeness(item)})
             except Exception as exc:
                 errors.append({'url': item.get('url'), 'error': str(exc)})
         return {'provider': 'apify', 'actor': 'piotrv1001/flipkart-product-details-scraper', 'status': 'completed' if not errors else 'completed_with_errors', 'submitted': len(urls), 'returned': len(products), 'saved': len(saved), 'errors': errors, 'results': saved}
