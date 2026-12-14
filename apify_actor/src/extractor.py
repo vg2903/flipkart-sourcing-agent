@@ -115,34 +115,49 @@ async def extract_page(page, requested_url: str) -> dict:
 
       const attributes = {};
       const put = (key, value) => {
-        key = (key || '').replace(/\\s+/g, ' ').trim();
-        value = (value || '').replace(/\\s+/g, ' ').trim();
-        if (key && value && key.length < 120 && value.length < 1500 &&
+        key = (key || '').replace(/\s+/g, ' ').trim();
+        value = (value || '').replace(/\s+/g, ' ').trim();
+        if (key && value && key.length < 120 && value.length < 2000 &&
             key.toLowerCase() !== value.toLowerCase()) attributes[key] = value;
       };
+      const txt = el => (el?.innerText || el?.textContent || '').replace(/\s+/g, ' ').trim();
       document.querySelectorAll('table tr').forEach(tr => {
-        const cells = [...tr.querySelectorAll('th,td')].map(x => (x.innerText || '').trim()).filter(Boolean);
+        const cells = [...tr.querySelectorAll('th,td')].map(txt).filter(Boolean);
         if (cells.length >= 2) put(cells[0], cells.slice(1).join(' | '));
-      });
-      document.querySelectorAll('[class*="row"], [class*="Row"], [class*="spec"], [class*="Spec"]').forEach(row => {
-        const cells = [...row.querySelectorAll(':scope > div, :scope > span')];
-        if (cells.length >= 2) put(cells[0].innerText, cells.slice(1).map(x => x.innerText).join(' '));
       });
       document.querySelectorAll('dt').forEach(dt => {
         const dd = dt.nextElementSibling;
-        if (dd && dd.tagName === 'DD') put(dt.innerText, dd.innerText);
+        if (dd && dd.tagName === 'DD') put(txt(dt), txt(dd));
+      });
+      // Read key/value rows only from specification-like sections, avoiding unrelated page rows.
+      document.querySelectorAll('section,[role="tabpanel"],div').forEach(section => {
+        const heading = txt(section.querySelector('h1,h2,h3,h4,[role="heading"]'));
+        if (!/specification|product details|general|dimensions|additional information/i.test(heading)) return;
+        section.querySelectorAll('tr,[class*="row"],[class*="Row"]').forEach(row => {
+          const cells = [...row.querySelectorAll('th,td,div,span')].filter(el => el.children.length === 0).map(txt).filter(Boolean);
+          if (cells.length >= 2) put(cells[0], cells.slice(1).join(' | '));
+        });
+      });
+      document.querySelectorAll('[data-testid*="spec"],[class*="specification"],[class*="Specification"]').forEach(row => {
+        const parts = [...row.querySelectorAll('div,span,p')].filter(el => el.children.length === 0).map(txt).filter(Boolean);
+        if (parts.length >= 2) put(parts[0], parts.slice(1).join(' | '));
       });
 
       const imageCandidates = [];
-      document.querySelectorAll('img').forEach(i => {
-        const src = i.getAttribute('src') || i.getAttribute('data-src');
-        if (src && /rukmini|flixcart/i.test(src)) imageCandidates.push(src);
-        const srcset = i.getAttribute('srcset') || '';
-        srcset.split(',').forEach(part => {
-          const candidate = part.trim().split(/\\s+/)[0];
-          if (candidate && /rukmini|flixcart/i.test(candidate)) imageCandidates.push(candidate);
-        });
-      });
+      const addImage = value => {
+        if (!value || !/^https?:/i.test(value) || !/rukmini|flixcart/i.test(value)) return;
+        if (/\.svg(?:\?|$)/i.test(value) || /static-assets-web|batman-returns|promos\//i.test(value)) return;
+        if (!/\/image\/\d+\/\d+\//i.test(value)) return;
+        imageCandidates.push(value);
+      };
+      const galleryRoots = [...document.querySelectorAll('[class*="gallery"],[class*="Gallery"],[class*="slider"],[class*="Slider"],[class*="productImage"],[class*="ProductImage"]')];
+      const imageRoots = galleryRoots.length ? galleryRoots : [document];
+      imageRoots.forEach(root => root.querySelectorAll('img').forEach(i => {
+        addImage(i.getAttribute('src'));
+        addImage(i.getAttribute('data-src'));
+        (i.getAttribute('srcset') || '').split(',').forEach(part => addImage(part.trim().split(/\s+/)[0]));
+        addImage(i.getAttribute('data-zoom-image') || i.getAttribute('data-image'));
+      }));
       const breadcrumbs = [...document.querySelectorAll('nav a,[aria-label*="breadcrumb" i] a')]
         .map(a => ({name:(a.innerText || a.title || '').trim(), url:a.href})).filter(x => x.name && x.url);
 
