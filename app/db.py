@@ -96,7 +96,10 @@ def init_db():
             "description_html": "TEXT", "color": "TEXT", "weight": "TEXT",
             "features": "TEXT", "attributes": "TEXT", "seller_name": "TEXT",
             "canonical_url": "TEXT", "seller_rating_value": "DOUBLE PRECISION",
-            "seller_tenure": "TEXT", "warranty": "TEXT", "sku": "TEXT"
+            "seller_tenure": "TEXT", "warranty": "TEXT", "sku": "TEXT",
+            "gtin": "TEXT", "breadcrumbs": "TEXT", "breadcrumb_urls": "TEXT",
+            "seller_url": "TEXT", "variants": "TEXT", "size": "TEXT",
+            "material": "TEXT", "style": "TEXT"
         }
         existing_columns = {column["name"] for column in inspect(con).get_columns("products")}
         for column_name, column_type in product_columns.items():
