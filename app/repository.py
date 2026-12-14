@@ -10,7 +10,7 @@ def save_product(p):
     pid = p.get("product_id") or p.get("source_product_id")
     url = p.get("canonical_url") or p.get("url")
     values = {
-      "source":p.get("source","flipkart"),"source_product_id":str(pid) if pid else None,"url":url,
+      "source":p.get("source","flipkart"),"source_product_id":(str(p.get("source","flipkart")) + ":" + str(pid)) if pid else None,"url":url,
       "title":p.get("name") or p.get("title"),"brand":p.get("brand"),
       "rating":p.get("rating_value") if p.get("rating_value") is not None else p.get("rating"),
       "review_count":p.get("review_count"),
