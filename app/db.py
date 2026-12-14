@@ -87,7 +87,7 @@ def init_db(target_engine: Engine | None = None):
         )
         """))
         con.execute(text("CREATE INDEX IF NOT EXISTS ix_bulk_job_items_status ON bulk_job_items(job_id, status, id)"))
-        job_columns = {"concurrency": "INTEGER NOT NULL DEFAULT 2", "category_url": "TEXT", "source": "TEXT NOT NULL DEFAULT 'flipkart'"}
+        job_columns = {"concurrency": "INTEGER NOT NULL DEFAULT 2", "category_url": "TEXT", "source": "TEXT NOT NULL DEFAULT 'flipkart'", "provider": "TEXT NOT NULL DEFAULT 'native'"}
         existing_job_columns = {column["name"] for column in inspect(con).get_columns("bulk_jobs")}
         for column_name, column_type in job_columns.items():
             if column_name not in existing_job_columns:

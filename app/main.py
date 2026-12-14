@@ -67,6 +67,7 @@ class BulkJobRequest(BaseModel):
     batch_size: int = Field(default=20, ge=5, le=50)
     concurrency: int = Field(default=2, ge=1, le=3)
     category_url: HttpUrl | None = None
+    provider: str = Field(default="native", pattern=r"^(native|apify)$")
 
 class ApifyDatasetImportRequest(BaseModel):
     dataset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
@@ -117,7 +118,7 @@ def database_health():
                 "delivery_days", "image_count", "video_count", "question_count", "answer_count",
                 "rating_histogram", "parameter_ratings", "policies", "offers",
                 "manufacturer_info", "variant_attributes", "return_policy", "pre_book"}
-            required_jobs = {"id", "status", "total_urls", "processed_urls", "successful", "failed", "skipped", "batch_size", "concurrency", "category_url", "source", "error", "created_at", "started_at", "finished_at"}
+            required_jobs = {"id", "status", "total_urls", "processed_urls", "successful", "failed", "skipped", "batch_size", "concurrency", "category_url", "source", "provider", "error", "created_at", "started_at", "finished_at"}
             missing = sorted((required_products - product_columns) | (required_jobs - job_columns))
             return {"status": "ok" if not missing else "schema_incomplete", "dialect": engine.dialect.name,
                     "missing_columns": missing, "product_column_count": len(product_columns),
@@ -317,9 +318,11 @@ def submit_native_bulk_job(source: str, req: BulkJobRequest, _auth=Depends(requi
             validate_marketplace_url(source, url)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+    if req.provider == "apify" and not is_configured():
+        raise HTTPException(status_code=503, detail="Apify is selected but APIFY_API_TOKEN is not configured on the server.")
     job_id = create_bulk_job(urls, req.batch_size, req.concurrency,
-                             str(req.category_url) if req.category_url else None, source=source)
-    return {"provider": "native", "source": source, "job_id": job_id, "status": "queued",
+                             str(req.category_url) if req.category_url else None, source=source, provider=req.provider)
+    return {"provider": req.provider, "source": source, "job_id": job_id, "status": "queued",
             "submitted_urls": len(req.urls), "unique_urls": len(urls),
             "batch_size": req.batch_size, "concurrency": req.concurrency,
             "status_url": f"/jobs/{job_id}"}
