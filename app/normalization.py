@@ -61,8 +61,7 @@ def normalize_product(item: dict[str, Any], source: str, input_url: str | None =
     })
     for field in CANONICAL_FIELDS:
         result.setdefault(field, None)
-    result.setdefault("features", [])
-    result.setdefault("breadcrumbs", [])
-    result.setdefault("breadcrumb_urls", [])
-    result.setdefault("variants", [])
+    for field in ("features", "breadcrumbs", "breadcrumb_urls", "variants"):
+        if result.get(field) is None:
+            result[field] = []
     return result
