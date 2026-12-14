@@ -6,7 +6,7 @@ from pydantic import BaseModel, HttpUrl, Field
 from app.db import init_db, engine
 from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
-from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
+from app.apify_provider import fetch_product_details, fetch_dataset_items, is_configured, ApifyConfigurationError, ApifyActorError
 from app.jobs import create_bulk_job, get_bulk_job, worker_loop
 from app.marketplaces.registry import get_adapter, supported_marketplaces, validate_marketplace_url
 from app.quality import product_completeness
@@ -66,6 +66,11 @@ class BulkJobRequest(BaseModel):
     batch_size: int = Field(default=20, ge=5, le=50)
     concurrency: int = Field(default=2, ge=1, le=3)
     category_url: HttpUrl | None = None
+
+class ApifyDatasetImportRequest(BaseModel):
+    dataset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=100, ge=1, le=1000)
 
 class ListingRequest(BaseModel):
     url: HttpUrl
@@ -242,6 +247,46 @@ async def apify_flipkart_product_details(req: ApifyProductDetailsRequest, _auth=
         raise HTTPException(status_code=502, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Apify integration failed: {str(exc)}")
+
+@app.post("/providers/apify/dataset/import")
+async def apify_import_dataset(req: ApifyDatasetImportRequest, _auth=Depends(require_api_key)):
+    """Import an existing Apify dataset; does not start another Actor run."""
+    try:
+        products = await fetch_dataset_items(req.dataset_id, req.offset, req.limit)
+        saved, errors = [], []
+        for item in products:
+            if not item.get("url"):
+                errors.append({"pid": item.get("source_product_id"), "error": "Dataset item is missing product URL"})
+                continue
+            try:
+                product_id = save_product(item)
+                saved.append({
+                    "product_id": product_id,
+                    "title": item.get("title"),
+                    "price": item.get("selling_price"),
+                    "mrp": item.get("mrp"),
+                    "source_product_id": item.get("source_product_id"),
+                    "completeness": product_completeness(item),
+                })
+            except Exception as exc:
+                errors.append({"url": item.get("url"), "error": str(exc)[:500]})
+        return {
+            "provider": "apify_dataset_import",
+            "dataset_id": req.dataset_id,
+            "status": "completed" if not errors else "completed_with_errors",
+            "returned": len(products),
+            "saved": len(saved),
+            "errors_count": len(errors),
+            "errors": errors,
+            "results": saved,
+            "note": "Re-importing the same product URLs updates existing records; it does not create URL duplicates.",
+        }
+    except ApifyConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ApifyActorError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Apify dataset import failed: {str(exc)}")
 
 @app.get("/marketplaces")
 def marketplaces(_auth=Depends(require_api_key)):
