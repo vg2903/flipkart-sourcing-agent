@@ -52,8 +52,11 @@ def product_id_from_url(url):
     return match.group(1) if match else None
 
 def category_from_url(url):
+    # Product URL slugs are not trustworthy category labels.
     parts = [p for p in urlparse(url).path.split("/") if p]
-    return parts[-2] if len(parts) >= 2 and parts[-1].startswith("p") else (parts[-1] if parts else None)
+    if "p" in parts:
+        return None
+    return parts[-1] if parts else None
 
 async def open_page(browser, url):
     page = await browser.new_page(user_agent=settings.user_agent, viewport={"width": 1440, "height": 1000})
@@ -173,7 +176,7 @@ async def extract_product_page(page, url, category_url=None):
       "url": url.split("?")[0], "product_id": pid, "name": clean_text(name),
       "price": price, "regular_price": mrp, "currency": clean_text(offers.get("priceCurrency") if isinstance(offers,dict) else None) or "INR",
       "in_stock": in_stock, "sku": sku, "mpn": mpn, "brand": brand,
-      "category": category_from_url(url), "main_image": main_image, "images": images,
+      "category": clean_text(product.get("category")) or (clean_text(payload.get("breadcrumbs", [])[-1].get("name")) if payload.get("breadcrumbs") else category_from_url(url)), "main_image": main_image, "images": images,
       "description": description, "description_html": description_html, "color": color,
       "weight": weight, "features": payload.get("features") or [], "attributes": attrs,
       "gtin": product.get("gtin13") or product.get("gtin12") or product.get("gtin14") or product.get("gtin"),
