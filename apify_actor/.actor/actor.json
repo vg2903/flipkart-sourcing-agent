@@ -9,6 +9,6 @@
   "storages": {
     "dataset": "./dataset_schema.json"
   },
-  "inputSchema": "./input_schema.json",
-  "outputSchema": "./output_schema.json"
+  "input": "./input_schema.json",
+  "output": "./output_schema.json"
 }
