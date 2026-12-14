@@ -8,6 +8,7 @@ from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
 from app.apify_provider import fetch_product_details, is_configured, ApifyConfigurationError, ApifyActorError
 from app.jobs import create_bulk_job, get_bulk_job, worker_loop
+from app.marketplaces.registry import get_adapter, supported_marketplaces
 
 _worker_task = None
 
@@ -64,6 +65,10 @@ class BulkJobRequest(BaseModel):
     batch_size: int = Field(default=20, ge=5, le=50)
     concurrency: int = Field(default=2, ge=1, le=3)
     category_url: HttpUrl | None = None
+
+class ListingRequest(BaseModel):
+    url: HttpUrl
+    max_pages: int = Field(default=1, ge=1, le=10)
 
 def require_api_key(api_key: str | None = Header(default=None, alias="X-API-Key")):
     expected = os.getenv("API_KEY")
@@ -189,13 +194,34 @@ async def apify_flipkart_product_details(req: ApifyProductDetailsRequest, _auth=
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Apify integration failed: {str(exc)}")
 
-@app.post("/jobs/flipkart")
-def submit_native_bulk_job(req: BulkJobRequest, _auth=Depends(require_api_key)):
+@app.get("/marketplaces")
+def marketplaces(_auth=Depends(require_api_key)):
+    return {"supported": supported_marketplaces()}
+
+@app.post("/scrape/listing/{source}")
+async def scrape_listing(source: str, req: ListingRequest, _auth=Depends(require_api_key)):
+    try:
+        adapter = get_adapter(source)
+        items = await adapter.scrape_listing(str(req.url), req.max_pages)
+        return {"source": source, "discovered": len(items), "items": items}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+@app.post("/jobs/{source}")
+def submit_native_bulk_job(source: str, req: BulkJobRequest, _auth=Depends(require_api_key)):
+    try:
+        get_adapter(source)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     urls = list(dict.fromkeys(str(u) for u in req.urls))
-    for url in urls:
-        validate_flipkart_url(url)
-    job_id = create_bulk_job(urls, req.batch_size, req.concurrency, str(req.category_url) if req.category_url else None)
-    return {"provider": "native_playwright", "job_id": job_id, "status": "queued",
+    if source == "flipkart":
+        for url in urls:
+            validate_flipkart_url(url)
+    job_id = create_bulk_job(urls, req.batch_size, req.concurrency,
+                             str(req.category_url) if req.category_url else None, source=source)
+    return {"provider": "native", "source": source, "job_id": job_id, "status": "queued",
             "submitted_urls": len(req.urls), "unique_urls": len(urls),
             "batch_size": req.batch_size, "concurrency": req.concurrency,
             "status_url": f"/jobs/{job_id}"}
