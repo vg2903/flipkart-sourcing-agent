@@ -20,15 +20,16 @@ def connect():
     """Return a SQLAlchemy connection. Prefer engine.begin() for writes."""
     return engine.connect()
 
-def init_db():
-    if engine.dialect.name == "sqlite":
+def init_db(target_engine: Engine | None = None):
+    target_engine = target_engine or engine
+    if target_engine.dialect.name == "sqlite":
         product_id_type = "INTEGER PRIMARY KEY AUTOINCREMENT"
         job_id_type = "INTEGER PRIMARY KEY AUTOINCREMENT"
     else:
         product_id_type = "BIGSERIAL PRIMARY KEY"
         job_id_type = "BIGSERIAL PRIMARY KEY"
 
-    with engine.begin() as con:
+    with target_engine.begin() as con:
         con.execute(text(f"""
         CREATE TABLE IF NOT EXISTS products (
             id {product_id_type},
