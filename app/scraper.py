@@ -98,8 +98,13 @@ async def extract_product_page(page, url, category_url=None):
       });
       const images = [...document.querySelectorAll('img')].map(i => i.getAttribute('src') || i.getAttribute('data-src'))
         .filter(x => x && /rukmini|flixcart|image/i.test(x));
+      const breadcrumbs = [...document.querySelectorAll('nav a, [aria-label*="breadcrumb" i] a')].map(a => ({
+        name:(a.innerText || a.getAttribute('title') || '').trim(), url:a.href
+      })).filter(x => x.name && x.url);
+      const featureNodes = [...document.querySelectorAll('._2cM9lP li, ._2418kt li, [class*="feature"] li')];
+      const features = featureNodes.map(x => (x.innerText || '').trim()).filter(Boolean);
       const text = document.body?.innerText || '';
-      return {title:document.title, metas, jsonld, embedded, specs, images:[...new Set(images)], bodyText:text.slice(0,30000),
+      return {title:document.title, metas, jsonld, embedded, specs, images:[...new Set(images)], breadcrumbs, features, bodyText:text.slice(0,30000),
         bodyHtml:document.querySelector('meta[property="og:description"]')?.content || null,
         canonical:document.querySelector('link[rel="canonical"]')?.href || location.href};
     }""")
@@ -162,7 +167,15 @@ async def extract_product_page(page, url, category_url=None):
       "in_stock": in_stock, "sku": sku, "mpn": mpn, "brand": brand,
       "category": category_from_url(url), "main_image": main_image, "images": images,
       "description": description, "description_html": description_html, "color": color,
-      "weight": weight, "features": [], "attributes": attrs,
+      "weight": weight, "features": payload.get("features") or [], "attributes": attrs,
+      "gtin": product.get("gtin13") or product.get("gtin12") or product.get("gtin14") or product.get("gtin"),
+      "size": clean_text(attrs.get("Size")),
+      "material": clean_text(attrs.get("Material")),
+      "style": clean_text(attrs.get("Style")),
+      "breadcrumbs": [x.get("name") for x in payload.get("breadcrumbs", [])],
+      "breadcrumb_urls": [x.get("url") for x in payload.get("breadcrumbs", [])],
+      "variants": product.get("isVariantOf") or product.get("hasVariant") or [],
+      "seller_url": None,
       "rating_value": rating, "review_count": int(reviews) if reviews is not None else None,
       "seller_name": seller, "canonical_url": payload.get("canonical") or url.split("?")[0],
       "scraped_at": datetime.now(timezone.utc).isoformat(),
