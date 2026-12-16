@@ -2,12 +2,13 @@ from typing import List
 import asyncio, contextlib
 import os, secrets
 from fastapi import FastAPI, HTTPException, Header, Depends, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
+import csv, io, json, re
 from pydantic import BaseModel, HttpUrl, Field
 from app.db import init_db, engine
 from app.scraper import scrape_category, scrape_product
 from app.repository import save_product, list_products
-from app.apify_provider import fetch_product_details, fetch_dataset_items, is_configured, ApifyConfigurationError, ApifyActorError
+from app.apify_provider import fetch_product_details, fetch_dataset_items, is_configured, ApifyConfigurationError, ApifyActorError, ACTOR_ID
 from app.jobs import create_bulk_job, get_bulk_job, worker_loop
 from app.marketplaces.registry import get_adapter, supported_marketplaces, validate_marketplace_url
 from app.quality import product_completeness
@@ -64,10 +65,10 @@ class ApifyProductDetailsRequest(BaseModel):
 
 class BulkJobRequest(BaseModel):
     urls: List[HttpUrl] = Field(min_length=1, max_length=30000)
-    batch_size: int = Field(default=20, ge=5, le=50)
-    concurrency: int = Field(default=2, ge=1, le=3)
+    batch_size: int = Field(default=100, ge=1, le=100)
+    concurrency: int = Field(default=1, ge=1, le=2)
     category_url: HttpUrl | None = None
-    provider: str = Field(default="native", pattern=r"^(native|apify)$")
+    provider: str = Field(default="apify", pattern=r"^(native|apify)$")
 
 class ApifyDatasetImportRequest(BaseModel):
     dataset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
@@ -198,7 +199,7 @@ async def bulk_products(req: BulkProductsRequest, _auth=Depends(require_api_key)
 
 @app.get("/providers/apify/status")
 def apify_status(_auth=Depends(require_api_key)):
-    return {"provider": "apify", "actor": "piotrv1001/flipkart-product-details-scraper", "configured": is_configured()}
+    return {"provider": "apify", "actor": ACTOR_ID.replace("~", "/"), "configured": is_configured()}
 
 @app.get("/providers/apify/test")
 async def apify_readonly_test(
@@ -242,7 +243,7 @@ async def apify_flipkart_product_details(req: ApifyProductDetailsRequest, _auth=
                 saved.append({'product_id': product_id, 'title': item.get('title'), 'price': item.get('selling_price'), 'mrp': item.get('mrp'), 'completeness': product_completeness(item)})
             except Exception as exc:
                 errors.append({'url': item.get('url'), 'error': str(exc)})
-        return {'provider': 'apify', 'actor': 'piotrv1001/flipkart-product-details-scraper', 'status': 'completed' if not errors else 'completed_with_errors', 'submitted': len(urls), 'returned': len(products), 'saved': len(saved), 'errors': errors, 'results': saved}
+        return {'provider': 'apify', 'actor': ACTOR_ID.replace('~', '/'), 'status': 'completed' if not errors else 'completed_with_errors', 'submitted': len(urls), 'returned': len(products), 'saved': len(saved), 'errors': errors, 'results': saved}
     except ApifyConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ApifyActorError as exc:
@@ -326,6 +327,93 @@ def submit_native_bulk_job(source: str, req: BulkJobRequest, _auth=Depends(requi
             "submitted_urls": len(req.urls), "unique_urls": len(urls),
             "batch_size": req.batch_size, "concurrency": req.concurrency,
             "status_url": f"/jobs/{job_id}"}
+
+
+@app.post("/jobs/{job_id}/retry")
+def retry_bulk_job(job_id: str, _auth=Depends(require_api_key)):
+    """Requeue failed items only; source-blocked URLs are never automatically retried."""
+    from sqlalchemy import text
+    from datetime import datetime, timezone
+    with engine.begin() as con:
+        job = con.execute(text("SELECT id,status FROM bulk_jobs WHERE id=:id"), {"id": job_id}).first()
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        result = con.execute(
+            text("UPDATE bulk_job_items SET status='queued',attempts=0,error=NULL,updated_at=:t WHERE job_id=:id AND status='failed'"),
+            {"id": job_id, "t": datetime.now(timezone.utc).isoformat()},
+        )
+        retried = result.rowcount or 0
+        if retried:
+            con.execute(text("UPDATE bulk_jobs SET status='queued',finished_at=NULL,error=NULL WHERE id=:id"), {"id": job_id})
+    return {"job_id": job_id, "requeued": retried, "blocked_items_retried": 0,
+            "status": "queued" if retried else "no_retryable_items"}
+
+@app.get("/jobs/{job_id}/export")
+def export_bulk_job(job_id: str, format: str = Query(default="json", pattern=r"^(json|csv|xlsx)$"),
+                    include_failed: bool = False, _auth=Depends(require_api_key)):
+    """Export saved products for this job, with optional failed URL/error rows."""
+    from sqlalchemy import text
+    with engine.connect() as con:
+        job = con.execute(text("SELECT id,status,total_urls FROM bulk_jobs WHERE id=:id"), {"id": job_id}).mappings().first()
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        rows = con.execute(text("""
+            SELECT i.url AS input_url, i.status AS item_status, i.error, p.*
+            FROM bulk_job_items i
+            LEFT JOIN products p ON p.id=i.product_id
+            WHERE i.job_id=:id
+            ORDER BY i.id
+        """), {"id": job_id}).mappings().all()
+    records = []
+    for row in rows:
+        item = dict(row)
+        status = item.pop("item_status")
+        input_url = item.pop("input_url")
+        error = item.pop("error")
+        if status != "success" and not include_failed:
+            continue
+        item["input_url"] = input_url
+        item["job_item_status"] = status
+        if error:
+            item["error"] = error
+        for key in ("image_urls","features","attributes","specifications","variants","breadcrumbs","breadcrumb_urls","raw_json"):
+            value = item.get(key)
+            if isinstance(value, str):
+                try: item[key] = json.loads(value)
+                except (ValueError, TypeError): pass
+        records.append(item)
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "", job_id)
+    if format == "json":
+        payload = json.dumps({"job": dict(job), "count": len(records), "items": records}, ensure_ascii=False, default=str)
+        return Response(payload, media_type="application/json", headers={"Content-Disposition": f'attachment; filename="flipkart-job-{safe_id}.json"'})
+    if format == "csv":
+        keys = sorted({key for item in records for key in item})
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=keys, extrasaction="ignore")
+        writer.writeheader()
+        for item in records:
+            writer.writerow({k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict,list)) else v for k,v in item.items()})
+        return Response(output.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="flipkart-job-{safe_id}.csv"'})
+    try:
+        from openpyxl import Workbook
+        from openpyxl.utils import get_column_letter
+    except ImportError:
+        raise HTTPException(status_code=501, detail="XLSX export dependency is unavailable.")
+    keys = sorted({key for item in records for key in item})
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Products"
+    sheet.append(keys)
+    for item in records:
+        sheet.append([json.dumps(item.get(k), ensure_ascii=False, default=str) if isinstance(item.get(k), (dict,list)) else item.get(k) for k in keys])
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    for index, key in enumerate(keys, 1):
+        sheet.column_dimensions[get_column_letter(index)].width = min(max(len(key)+2, 14), 36)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return Response(buffer.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="flipkart-job-{safe_id}.xlsx"'})
 
 @app.get("/jobs/{job_id}")
 def bulk_job_status(job_id: str, offset: int = 0, limit: int = 100, _auth=Depends(require_api_key)):

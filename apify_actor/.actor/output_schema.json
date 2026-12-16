@@ -1,0 +1,13 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Flipkart Product Sourcing Output",
+  "description": "URL to the complete product records in the default dataset.",
+  "properties": {
+    "results": {
+      "type": "string",
+      "title": "Product results dataset",
+      "description": "Open or download all extracted product records.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

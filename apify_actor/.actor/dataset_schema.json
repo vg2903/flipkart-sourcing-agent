@@ -1,0 +1,312 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "title": "Flipkart product record",
+    "description": "One structured product record per submitted URL. Missing source values remain null.",
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "Product URL"
+      },
+      "product_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Product ID"
+      },
+      "sku": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "SKU"
+      },
+      "mpn": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "MPN / model"
+      },
+      "gtin": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "GTIN"
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Product name"
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Product title"
+      },
+      "brand": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Brand"
+      },
+      "category": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Category"
+      },
+      "breadcrumbs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "price": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "title": "Selling price"
+      },
+      "selling_price": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "regular_price": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "title": "MRP"
+      },
+      "mrp": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "currency": {
+        "type": "string"
+      },
+      "in_stock": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "availability": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "main_image": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "images": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "image_urls": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "description_html": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "color": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "size": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "weight": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "material": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "features": {
+        "type": "array",
+        "items": {}
+      },
+      "attributes": {
+        "type": "object"
+      },
+      "specifications": {
+        "type": "object"
+      },
+      "rating_value": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "rating": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "rating_count": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "review_count": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "seller_name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "seller_rating_value": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "seller_tenure": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "warranty": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "variants": {
+        "type": "array",
+        "items": {}
+      },
+      "discount_percent": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "scraped_at": {
+        "type": "string"
+      },
+      "scrape_status": {
+        "type": "string"
+      },
+      "http_status": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "error": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "raw_json": {
+        "type": "object"
+      }
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "Product overview",
+      "transformation": {
+        "fields": [
+          "name",
+          "brand",
+          "price",
+          "regular_price",
+          "rating_value",
+          "review_count",
+          "in_stock",
+          "main_image",
+          "url",
+          "scrape_status"
+        ]
+      },
+      "display": {
+        "component": "table"
+      }
+    },
+    "details": {
+      "title": "Product details",
+      "transformation": {
+        "fields": [
+          "product_id",
+          "sku",
+          "mpn",
+          "gtin",
+          "category",
+          "breadcrumbs",
+          "currency",
+          "images",
+          "description",
+          "attributes",
+          "features",
+          "warranty",
+          "seller_name",
+          "seller_rating_value",
+          "seller_tenure",
+          "variants",
+          "discount_percent",
+          "scraped_at",
+          "http_status",
+          "error"
+        ]
+      },
+      "display": {
+        "component": "table"
+      }
+    }
+  }
+}
